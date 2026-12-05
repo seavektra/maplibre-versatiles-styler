@@ -450,7 +450,7 @@ describe('mapLayerGroups', () => {
 		expect(result.labels['boundaries.country']).toBe('Land borders');
 		const nodes = layerNodes(result.groups, result.defaults);
 		expect(findLayerNode(nodes, ['boundaries', 'country'])).toBeDefined();
-		const zoomed = applyLayerStyles(
+		const { style: zoomed } = applyLayerStyles(
 			themeStyle,
 			migrateLayerStyles({ 'boundaries.country': { min: 5 } }, {}),
 			result.groups
@@ -794,7 +794,7 @@ describe('zoom ranges and roles of a new group', () => {
 	it('apply to its layers', () => {
 		const mapping = maritimeMapping({ newLayers: [eez()] });
 		const { style, groups } = mapped(mapping, stateWith(mapping));
-		const zoomed = applyLayerStyles(
+		const { style: zoomed } = applyLayerStyles(
 			style,
 			migrateLayerStyles({ 'boundaries.maritime': { min: 3, max: 9 } }, {}),
 			groups

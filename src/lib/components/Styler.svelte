@@ -95,6 +95,7 @@
 	import { ONLINE_STATE } from '../style/online';
 	import { emptyLayerStyles, isEmptyLayerStyles, type LayerStyles } from '../style/layer_styles';
 	import type { RoleStatus } from '../style/role_status';
+	import type { RoleWarning } from '../style/roles';
 	import { DEFAULT_OVER_CHART, overChartChanges } from '../style/chart_anchor';
 	import { type ColorRelief } from '../style/color_relief';
 	import { isEmptyRamp, type ZoomRamp } from '../style/zoom_ramp';
@@ -358,6 +359,8 @@
 	let hillshadeZooms = $state<ZoomRamp>({});
 	/** What the source roles of the style on the map come to, while it draws online tiles above. */
 	let roleState = $state.raw<RoleStatus | undefined>();
+	/** The warnings of the Layers panel's styles on the map, with or without online tiles. */
+	let styleWarnings = $state.raw<RoleWarning[]>([]);
 	/**
 	 * The zoom range each layer group has as the library builds it, shown where no range is set. It
 	 * depends on the tiles' schema, not on colours or labels, so it is read off a default style.
@@ -465,6 +468,8 @@
 				rendered: RenderedStyle;
 				/** What the source roles come to, when the style draws online tiles above. */
 				roles?: RoleStatus;
+				/** The warnings of the Layers panel's styles: the fades not applied. */
+				warnings?: RoleWarning[];
 		  }
 		| undefined {
 		const styleKey = currentStyleKey;
@@ -501,7 +506,7 @@
 		// A bound styler waits for its mapping, which waits for the tiles.
 		const mapping = basemapMapping;
 		if (basemap && !mapping) return undefined;
-		const { style, roles } = buildStylerVectorStyle({
+		const { style, roles, warnings } = buildStylerVectorStyle({
 			styleKey,
 			state,
 			assets: sourceConfig.assets,
@@ -514,7 +519,12 @@
 			settings: stylerSettings(),
 			...(probeColors ? { probeColors } : {}),
 		});
-		return { style, rendered: { styleKey, sources: sourceConfig, options: state }, roles };
+		return {
+			style,
+			rendered: { styleKey, sources: sourceConfig, options: state },
+			roles,
+			warnings,
+		};
 	}
 
 	/** The styler's own settings that go into the vector style, as they are now. */
@@ -592,6 +602,7 @@
 			rendered = next.rendered;
 			styleLayers = next.rendered.styleKey === 'satellite' ? undefined : next.style.layers;
 			roleState = next.roles;
+			styleWarnings = next.warnings ?? [];
 			hashManager?.setConfig(minimal);
 		});
 	});
@@ -1260,6 +1271,7 @@
 				{styleLayers}
 				rolesShown={sourceConfig.online !== undefined && roleState !== undefined}
 				{roleState}
+				{styleWarnings}
 				bind:overChart
 				bind:colorRelief
 				bind:hillshadeZooms

@@ -97,7 +97,7 @@ export interface RoleWarning {
 	layerId: string;
 	/** The path of the group the role was set on: the sub-group when it overrides its parent. */
 	group: string;
-	kind: 'switch' | 'onlineBelowSwitch' | 'offlineAboveSwitch' | 'unfaded';
+	kind: 'switch' | 'onlineBelowSwitch' | 'offlineAboveSwitch' | 'unfaded' | 'fade';
 	message: string;
 }
 
@@ -183,6 +183,33 @@ export function unfadedWarnings(
 				group: set.group,
 				kind: 'unfaded' as const,
 				message: `Can't fade in: opacity depends on feature data; switches at z${from}`,
+			},
+		];
+	});
+}
+
+/**
+ * The warnings for the layers whose fade-in or fade-out set in the Layers panel could not be applied
+ * (`unfaded` of `applyLayerStyles`): their opacity depends on feature data. Each is shown on the group
+ * the fade was set on, or on the deepest group that holds the layer when the layer sets it itself.
+ */
+export function fadeWarnings(
+	unfaded: readonly string[],
+	styles: LayerStyles,
+	groups: LayerGroupMap
+): RoleWarning[] {
+	return unfaded.flatMap((layerId) => {
+		const { origin } = resolveLayerStyle(styles, groups, layerId);
+		const from = origin.fadeIn ?? origin.fadeOut;
+		const paths = groupPathsOfLayer(groups, layerId);
+		const group = from?.from === 'group' ? from.path : paths[paths.length - 1];
+		if (group === undefined) return [];
+		return [
+			{
+				layerId,
+				group,
+				kind: 'fade' as const,
+				message: 'fade not applied: opacity depends on feature data',
 			},
 		];
 	});

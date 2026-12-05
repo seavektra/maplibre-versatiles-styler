@@ -4,6 +4,7 @@
 	import type { LayerZooms, ZoomSpan } from '../style/zooms';
 	import { emptyLayerStyles, type LayerStyles } from '../style/layer_styles';
 	import type { RoleStatus } from '../style/role_status';
+	import type { RoleWarning } from '../style/roles';
 	import { DEFAULT_OVER_CHART, overChartChanges } from '../style/chart_anchor';
 	import type { ColorRelief } from '../style/color_relief';
 	import { isEmptyRamp, type ZoomRamp } from '../style/zoom_ramp';
@@ -37,6 +38,7 @@
 		styleLayers,
 		rolesShown = false,
 		roleState,
+		styleWarnings = [],
 		overChart = $bindable(),
 		colorRelief = $bindable(false),
 		hillshadeZooms = $bindable({}),
@@ -71,6 +73,8 @@
 		rolesShown?: boolean;
 		/** What the source roles of the style on the map come to. */
 		roleState?: RoleStatus;
+		/** The warnings of the styles set in the Layers panel, with or without online tiles. */
+		styleWarnings?: RoleWarning[];
 		/** The layer groups drawn over the chart. */
 		overChart: string[];
 		/** Colour by height, drawn from the elevation tiles. */
@@ -178,6 +182,7 @@
 		{styleLayers}
 		{rolesShown}
 		{roleState}
+		{styleWarnings}
 		bind:overChart
 		{labels}
 		{newLayers}

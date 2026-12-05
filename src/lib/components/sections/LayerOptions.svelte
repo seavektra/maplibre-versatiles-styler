@@ -31,7 +31,7 @@
 		type ZoomSpan,
 	} from '../../style/zooms';
 	import type { StyleSpecification } from 'maplibre-gl';
-	import type { SourceRole } from '../../style/roles';
+	import type { RoleWarning, SourceRole } from '../../style/roles';
 	import { resolveGroupStyle, type LayerStyles } from '../../style/layer_styles';
 	import { groupWarnings, type RoleStatus } from '../../style/role_status';
 	import { offlineLayerId } from '../../style/online';
@@ -61,6 +61,7 @@
 		styleLayers,
 		rolesShown = false,
 		roleState,
+		styleWarnings = [],
 		overChart = $bindable(),
 		labels,
 		newLayers = [],
@@ -83,6 +84,8 @@
 		rolesShown?: boolean;
 		/** What the source roles of the style on the map come to: each layer's role, the warnings. */
 		roleState?: RoleStatus;
+		/** The warnings of the styles set here (the fades not applied), with or without online tiles. */
+		styleWarnings?: RoleWarning[];
 		/** The groups drawn over the chart; left out, the groups have no Over chart checkbox. */
 		overChart?: string[];
 		/** Names of groups by path, over the styler's own: a basemap's layer mapping sets them. */
@@ -266,8 +269,9 @@
 			defaultValue={DEFAULT_OVER_CHART.includes(id)}
 		/>
 	{/if}
-	{#if rolesShown && roleState}
-		{#each groupWarnings(roleState.warnings, id) as warning (warning.message)}
+	{@const warnings = [...(rolesShown && roleState ? roleState.warnings : []), ...styleWarnings]}
+	{#if warnings.length > 0}
+		{#each groupWarnings(warnings, id) as warning (warning.message)}
 			<div class="entry">
 				<p class="warning" role="note">⚠ {warning.message}: {warning.layerIds.join(', ')}</p>
 			</div>

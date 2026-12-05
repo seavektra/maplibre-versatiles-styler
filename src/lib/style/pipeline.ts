@@ -18,7 +18,7 @@ import {
 import type { NewGroupValue } from './basemap';
 import { splitByZoom } from './online';
 import { roleStatus, type RoleStatus } from './role_status';
-import { rolesByLayer } from './roles';
+import { fadeWarnings, rolesByLayer, type RoleWarning } from './roles';
 import { applyLayerStyles } from './apply_layer_styles';
 import { isEmptyLayerStyles, METADATA_LAYER_STYLES_KEY, type LayerStyles } from './layer_styles';
 import type { ChosenSources, VectorSchema } from './sources';
@@ -61,10 +61,14 @@ export interface VectorStyleInputs {
 	probeColors?: Record<string, string>;
 }
 
-/** The vector style, and what the source roles come to when it draws online tiles above. */
+/**
+ * The vector style, what the source roles come to when it draws online tiles above, and the warnings
+ * of the Layers panel's styles, which stand with or without online tiles: the fades not applied.
+ */
 export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 	style: StyleSpecification;
 	roles?: RoleStatus;
+	warnings: RoleWarning[];
 } {
 	const { styleKey, state, assets, sources, groups, mapping, online, settings, probeColors } =
 		inputs;
@@ -75,7 +79,7 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 			assets,
 			sources
 		);
-	const zoomed = applyLayerStyles(
+	const { style: zoomed, unfaded } = applyLayerStyles(
 		mapping ? buildMappedStyle(build, state, mapping, settings.layerPaint) : build(state),
 		settings.layerStyles,
 		groups
@@ -105,7 +109,8 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 	style = withChartAnchor(style, settings.overChart, groups);
 	style = withColorRelief(style, settings.colorRelief, sources.elevation);
 	style = withHillshadeRamp(style, settings.hillshadeZooms);
-	return { style, ...(roles ? { roles } : {}) };
+	const warnings = probeColors ? [] : fadeWarnings(unfaded, settings.layerStyles, groups);
+	return { style, ...(roles ? { roles } : {}), warnings };
 }
 
 /** What an exported vector style records besides the style: what importing it again restores. */

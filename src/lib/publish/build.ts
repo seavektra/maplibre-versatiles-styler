@@ -201,7 +201,11 @@ export function buildBasemapStyleFrom(
 		warnings.push('The online tiles could not be read: the style draws the archive at every zoom');
 	}
 
-	const { style, roles } = buildStylerVectorStyle({
+	const {
+		style,
+		roles,
+		warnings: styleWarnings,
+	} = buildStylerVectorStyle({
 		styleKey: read.styleKey,
 		state,
 		assets,
@@ -214,7 +218,9 @@ export function buildBasemapStyleFrom(
 		settings: read.settings,
 	});
 	warnings.push(...basemapWarnings(mapping, style, vector));
-	warnings.push(...(roles?.warnings ?? []).map((warning) => warning.message));
+	warnings.push(
+		...[...(roles?.warnings ?? []), ...styleWarnings].map((warning) => warning.message)
+	);
 
 	const parsed = parseLayerMapping(mappingValue).mapping;
 	const minimal = minimalConfig(

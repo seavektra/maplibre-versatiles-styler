@@ -3,6 +3,7 @@ import type { LayerGroupMap } from '@versatiles/style';
 import type { StyleSpecification } from 'maplibre-gl';
 import {
 	effectiveRole,
+	fadeWarnings,
 	parseLayerRoles,
 	roleWarnings,
 	rolesByLayer,
@@ -250,5 +251,19 @@ describe('unfadedWarnings', () => {
 
 	it('leaves out a layer with no role set', () => {
 		expect(unfadedWarnings(['building'], styled({}), groups, 9)).toEqual([]);
+	});
+});
+
+describe('fadeWarnings', () => {
+	it('shows each layer on the group its fade is set on, or on its deepest group', () => {
+		const styles = {
+			groups: { water: { fadeIn: { zooms: 2 } } },
+			layers: { 'road-street': { fadeOut: { zooms: 1 } } },
+		};
+		const message = 'fade not applied: opacity depends on feature data';
+		expect(fadeWarnings(['water-river', 'road-street'], styles, groups)).toEqual([
+			{ layerId: 'water-river', group: 'water', kind: 'fade', message },
+			{ layerId: 'road-street', group: 'roads.streets', kind: 'fade', message },
+		]);
 	});
 });
