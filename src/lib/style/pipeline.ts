@@ -18,10 +18,11 @@ import {
 import type { NewGroupValue } from './basemap';
 import { splitByZoom } from './online';
 import { roleStatus, type RoleStatus } from './role_status';
-import { METADATA_ROLES_KEY, rolesByLayer, type LayerRoles } from './roles';
+import { fadeWarnings, rolesByLayer, type RoleWarning } from './roles';
+import { applyLayerStyles } from './apply_layer_styles';
+import { isEmptyLayerStyles, METADATA_LAYER_STYLES_KEY, type LayerStyles } from './layer_styles';
 import type { ChosenSources, VectorSchema } from './sources';
 import { METADATA_HILLSHADE_KEY, isEmptyRamp, withHillshadeRamp, type ZoomRamp } from './zoom_ramp';
-import { applyLayerZooms, METADATA_ZOOMS_KEY, type LayerZooms } from './zooms';
 
 /**
  * How a vector style is built from the styler's settings: the library's style, the layer mapping, the
@@ -32,8 +33,8 @@ import { applyLayerZooms, METADATA_ZOOMS_KEY, type LayerZooms } from './zooms';
 
 /** The settings of the styler that go into a vector style, besides the library's options. */
 export interface StylerSettings {
-	layerZooms: LayerZooms;
-	layerRoles: LayerRoles;
+	/** The styles set in the Layers panel, for groups and single layers. */
+	layerStyles: LayerStyles;
 	overChart: string[];
 	colorRelief: ColorRelief;
 	hillshadeZooms: ZoomRamp;
@@ -60,10 +61,17 @@ export interface VectorStyleInputs {
 	probeColors?: Record<string, string>;
 }
 
-/** The vector style, and what the source roles come to when it draws online tiles above. */
+/**
+ * The vector style, what the source roles come to when it draws online tiles above, and the warnings
+ * of the Layers panel's styles, which stand with or without online tiles: the fades not applied. With
+ * them the theme's layers: the style as built and mapped, before the Layers panel's styles and the
+ * switch to online tiles, which the panel's fields show where nothing is set.
+ */
 export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 	style: StyleSpecification;
+	themeLayers: StyleSpecification['layers'];
 	roles?: RoleStatus;
+	warnings: RoleWarning[];
 } {
 	const { styleKey, state, assets, sources, groups, mapping, online, settings, probeColors } =
 		inputs;
@@ -74,11 +82,12 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 			assets,
 			sources
 		);
-	const zoomed = applyLayerZooms(
-		mapping ? buildMappedStyle(build, state, mapping, settings.layerPaint) : build(state),
-		settings.layerZooms,
-		groups
-	);
+	const themed = mapping
+		? buildMappedStyle(build, state, mapping, settings.layerPaint)
+		: build(state);
+	// `applyLayerStyles` and the steps after it copy the layers they change, so these stay as built.
+	const themeLayers = themed.layers;
+	const { style: zoomed, unfaded } = applyLayerStyles(themed, settings.layerStyles, groups);
 	let style = zoomed;
 	let roles: RoleStatus | undefined;
 	if (online) {
@@ -86,14 +95,14 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 			zoomed,
 			online.tileJSON,
 			online.from,
-			rolesByLayer(settings.layerRoles, groups)
+			rolesByLayer(settings.layerStyles, groups)
 		);
 		// The colour probes of the inspector ask for none of it.
 		if (!probeColors) {
 			roles = roleStatus(
 				zoomed,
 				style,
-				settings.layerRoles,
+				settings.layerStyles,
 				groups,
 				online.from,
 				sources.vector?.maxzoom ?? online.from - 1
@@ -104,7 +113,8 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 	style = withChartAnchor(style, settings.overChart, groups);
 	style = withColorRelief(style, settings.colorRelief, sources.elevation);
 	style = withHillshadeRamp(style, settings.hillshadeZooms);
-	return { style, ...(roles ? { roles } : {}) };
+	const warnings = probeColors ? [] : fadeWarnings(unfaded, settings.layerStyles, groups);
+	return { style, themeLayers, ...(roles ? { roles } : {}), warnings };
 }
 
 /** What an exported vector style records besides the style: what importing it again restores. */
@@ -139,20 +149,14 @@ export function vectorExportStyle(
 		record.schema,
 		record.sources
 	);
-	// The ranges and roles are in the layers already, and the over-chart groups in the chart anchor's
+	// The layer styles are in the layers already, and the over-chart groups in the chart anchor's
 	// record; the records let Import restore the fields that set them.
-	const {
-		layerZooms: zooms,
-		layerRoles: roles,
-		colorRelief: relief,
-		hillshadeZooms: shade,
-	} = record.settings;
+	const { layerStyles, colorRelief: relief, hillshadeZooms: shade } = record.settings;
 	const recorded = {
 		...exported,
 		metadata: {
 			...(exported.metadata as object),
-			...(Object.keys(zooms).length > 0 ? { [METADATA_ZOOMS_KEY]: zooms } : {}),
-			...(Object.keys(roles).length > 0 ? { [METADATA_ROLES_KEY]: roles } : {}),
+			...(isEmptyLayerStyles(layerStyles) ? {} : { [METADATA_LAYER_STYLES_KEY]: layerStyles }),
 			...(relief ? { [METADATA_RELIEF_KEY]: relief } : {}),
 			...(isEmptyRamp(shade) ? {} : { [METADATA_HILLSHADE_KEY]: shade }),
 		},

@@ -2,8 +2,9 @@
 	import type { FontFaceInfo, LayerGroupMap, TextGroupMap } from '@versatiles/style';
 	import { configChangeCount, type VectorState } from '../style/config';
 	import type { LayerZooms, ZoomSpan } from '../style/zooms';
-	import type { LayerRoles } from '../style/roles';
+	import { emptyLayerStyles, type LayerStyles } from '../style/layer_styles';
 	import type { RoleStatus } from '../style/role_status';
+	import type { RoleWarning } from '../style/roles';
 	import { DEFAULT_OVER_CHART, overChartChanges } from '../style/chart_anchor';
 	import type { ColorRelief } from '../style/color_relief';
 	import { isEmptyRamp, type ZoomRamp } from '../style/zoom_ramp';
@@ -31,13 +32,14 @@
 		hasLandcover,
 		fontFaces,
 		languages,
-		zooms = $bindable(),
+		styles = $bindable(),
 		zoomDefaults,
 		tileZooms = {},
 		styleLayers,
-		roles = $bindable(),
+		themeLayers,
 		rolesShown = false,
 		roleState,
+		styleWarnings = [],
 		overChart = $bindable(),
 		colorRelief = $bindable(false),
 		hillshadeZooms = $bindable({}),
@@ -61,19 +63,21 @@
 		hasLandcover: boolean;
 		fontFaces: Promise<FontFaceInfo[] | undefined>;
 		languages: Record<string, string>;
-		/** The zoom ranges set for layer groups, and the ones the style has as built. */
-		zooms: LayerZooms;
+		/** The styles set for layer groups and layers, and the zoom ranges the groups have as built. */
+		styles: LayerStyles;
 		zoomDefaults: LayerZooms;
 		/** The zooms each tile layer is in the tiles at, by its name. */
 		tileZooms?: Record<string, ZoomSpan>;
 		/** The layers of the style on the map. */
 		styleLayers?: StyleSpecification['layers'];
-		/** The source roles set for layer groups. */
-		roles: LayerRoles;
+		/** The layers of the style as built, before the Layers panel's styles: its fields' theme values. */
+		themeLayers?: StyleSpecification['layers'];
 		/** Whether the groups offer their source role: only while the map draws online tiles above. */
 		rolesShown?: boolean;
 		/** What the source roles of the style on the map come to. */
 		roleState?: RoleStatus;
+		/** The warnings of the styles set in the Layers panel, with or without online tiles. */
+		styleWarnings?: RoleWarning[];
 		/** The layer groups drawn over the chart. */
 		overChart: string[];
 		/** Colour by height, drawn from the elevation tiles. */
@@ -82,7 +86,7 @@
 		hillshadeZooms?: ZoomRamp;
 		/** Names of layer groups by path, from a basemap's layer mapping. */
 		labels?: Record<string, string>;
-		/** The style layers a basemap's layer mapping adds, whose paint the groups' ⓘ edits. */
+		/** The style layers a basemap's layer mapping adds, whose paint their layer forms edit. */
 		newLayers?: NewStyleLayer[];
 		/** The paint of those layers, by id. */
 		layerPaint?: LayerPaint;
@@ -110,11 +114,16 @@
 		options.layers = structuredClone(defaults.layers);
 		options.features.buildings = defaults.features.buildings;
 		options.features.landcover = defaults.features.landcover;
-		for (const path of Object.keys(zooms)) delete zooms[path];
-		for (const path of Object.keys(roles)) delete roles[path];
+		styles = emptyLayerStyles();
 		overChart = [...DEFAULT_OVER_CHART];
 		layerPaint = {};
 	}
+	/** The groups with anything set (a source role only where roles show) and the layers with a style. */
+	let styleChanges = $derived(
+		[...Object.values(styles.groups), ...Object.values(styles.layers)].filter((style) =>
+			Object.keys(style).some((key) => rolesShown || key !== 'role')
+		).length
+	);
 	function resetElevation() {
 		options.features.terrain = defaults.features.terrain;
 		options.features.hillshade = defaults.features.hillshade;
@@ -134,8 +143,7 @@
 	description="Show, hide or fade groups of map features."
 	onReset={resetLayers}
 	changes={changes('layers', 'features.buildings', 'features.landcover') +
-		Object.keys(zooms).length +
-		(rolesShown ? Object.keys(roles).length : 0) +
+		styleChanges +
 		overChartChanges(overChart) +
 		newGroupChanges +
 		Object.keys(layerPaint).length}
@@ -171,13 +179,14 @@
 		bind:layers={options.layers}
 		defaults={defaults.layers}
 		{layerGroups}
-		bind:zooms
+		bind:styles
 		{zoomDefaults}
 		{tileZooms}
 		{styleLayers}
-		bind:roles
+		{themeLayers}
 		{rolesShown}
 		{roleState}
+		{styleWarnings}
 		bind:overChart
 		{labels}
 		{newLayers}

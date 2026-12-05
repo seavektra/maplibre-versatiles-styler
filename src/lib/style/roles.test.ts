@@ -3,11 +3,17 @@ import type { LayerGroupMap } from '@versatiles/style';
 import type { StyleSpecification } from 'maplibre-gl';
 import {
 	effectiveRole,
+	fadeWarnings,
 	parseLayerRoles,
 	roleWarnings,
 	rolesByLayer,
 	unfadedWarnings,
+	type LayerRoles,
 } from './roles';
+import { migrateLayerStyles } from './layer_styles';
+
+/** The layer styles of the roles set for groups, as older links hold them. */
+const styled = (roles: LayerRoles) => migrateLayerStyles({}, roles);
 
 const groups = {
 	water: { rivers: ['water-river'], ocean: ['water-ocean'] },
@@ -59,19 +65,31 @@ describe('parseLayerRoles', () => {
 
 describe('rolesByLayer', () => {
 	it('applies a group role to every layer under it', () => {
-		const byLayer = rolesByLayer({ roads: 'online' }, groups);
+		const byLayer = rolesByLayer(styled({ roads: 'online' }), groups);
 		expect(byLayer.get('road-motorway')).toBe('online');
 		expect(byLayer.get('road-street')).toBe('online');
 		expect(byLayer.has('water-river')).toBe(false);
 	});
 
 	it('lets a sub-group set to auto inherit its parent', () => {
-		const byLayer = rolesByLayer({ roads: 'online', 'roads.motorways': 'auto' }, groups);
+		const byLayer = rolesByLayer(styled({ roads: 'online', 'roads.motorways': 'auto' }), groups);
 		expect(byLayer.get('road-motorway')).toBe('online');
 	});
 
+	it('lets a layer’s own role override its groups', () => {
+		const styles = styled({ roads: 'offline' });
+		styles.layers['road-street'] = { role: 'online' };
+		const byLayer = rolesByLayer(styles, groups);
+		expect(byLayer.get('road-street')).toBe('online');
+		expect(byLayer.get('road-motorway')).toBe('offline');
+		// A layer with no group role is found by its own entry.
+		expect(rolesByLayer({ groups: {}, layers: { building: { role: 'switch' } } }, groups)).toEqual(
+			new Map([['building', 'switch']])
+		);
+	});
+
 	it('lets a sub-group override its parent, whatever the key order', () => {
-		const byLayer = rolesByLayer({ 'roads.motorways': 'switch', roads: 'offline' }, groups);
+		const byLayer = rolesByLayer(styled({ 'roads.motorways': 'switch', roads: 'offline' }), groups);
 		expect(byLayer.get('road-motorway')).toBe('switch');
 		expect(byLayer.get('road-motorway-casing')).toBe('switch');
 		expect(byLayer.get('road-street')).toBe('offline');
@@ -95,14 +113,14 @@ describe('effectiveRole', () => {
 
 describe('roleWarnings', () => {
 	it('has none when every layer follows the rule', () => {
-		expect(roleWarnings(style, {}, groups, 10, 14)).toEqual([]);
+		expect(roleWarnings(style, styled({}), groups, 10, 14)).toEqual([]);
 		expect(
-			roleWarnings(style, { roads: 'online', 'water.ocean': 'offline' }, groups, 10, 14)
+			roleWarnings(style, styled({ roads: 'online', 'water.ocean': 'offline' }), groups, 10, 14)
 		).toEqual([]);
 	});
 
 	it('warns about a switch layer', () => {
-		expect(roleWarnings(style, { 'water.rivers': 'switch' }, groups, 9, 14)).toEqual([
+		expect(roleWarnings(style, styled({ 'water.rivers': 'switch' }), groups, 9, 14)).toEqual([
 			{
 				layerId: 'water-river',
 				group: 'water.rivers',
@@ -113,7 +131,7 @@ describe('roleWarnings', () => {
 	});
 
 	it('warns about an online layer that starts below the switch zoom', () => {
-		const warnings = roleWarnings(style, { 'water.rivers': 'online' }, groups, 9, 14);
+		const warnings = roleWarnings(style, styled({ 'water.rivers': 'online' }), groups, 9, 14);
 		expect(warnings).toEqual([
 			{
 				layerId: 'water-river',
@@ -125,7 +143,7 @@ describe('roleWarnings', () => {
 	});
 
 	it('warns about an offline layer that starts at the switch zoom or later', () => {
-		const warnings = roleWarnings(style, { buildings: 'offline' }, groups, 9, 14);
+		const warnings = roleWarnings(style, styled({ buildings: 'offline' }), groups, 9, 14);
 		expect(warnings).toEqual([
 			{
 				layerId: 'building',
@@ -139,7 +157,7 @@ describe('roleWarnings', () => {
 	it('names the sub-group when a sub-group overrides its parent', () => {
 		const warnings = roleWarnings(
 			style,
-			{ roads: 'offline', 'roads.motorways': 'switch' },
+			styled({ roads: 'offline', 'roads.motorways': 'switch' }),
 			groups,
 			11,
 			14
@@ -152,7 +170,7 @@ describe('roleWarnings', () => {
 
 	it('gives no switch warning to a layer that starts past the overlap', () => {
 		// The motorways start at z10 and z12: past the overlap from z9 to z10.
-		expect(roleWarnings(style, { 'roads.motorways': 'switch' }, groups, 9, 14)).toEqual([]);
+		expect(roleWarnings(style, styled({ 'roads.motorways': 'switch' }), groups, 9, 14)).toEqual([]);
 	});
 
 	it('says a switch label switches source rather than draws twice', () => {
@@ -162,7 +180,7 @@ describe('roleWarnings', () => {
 				l.id === 'water-river' ? ({ ...l, type: 'symbol' } as typeof l) : l
 			),
 		};
-		expect(roleWarnings(labelled, { 'water.rivers': 'switch' }, groups, 9, 14)).toEqual([
+		expect(roleWarnings(labelled, styled({ 'water.rivers': 'switch' }), groups, 9, 14)).toEqual([
 			{
 				layerId: 'water-river',
 				group: 'water.rivers',
@@ -174,7 +192,7 @@ describe('roleWarnings', () => {
 
 	it('yields nothing for a role on a group that does not exist', () => {
 		expect(
-			roleWarnings(style, { 'water.nothing': 'switch', nowhere: 'online' }, groups, 9, 14)
+			roleWarnings(style, styled({ 'water.nothing': 'switch', nowhere: 'online' }), groups, 9, 14)
 		).toEqual([]);
 	});
 
@@ -183,7 +201,7 @@ describe('roleWarnings', () => {
 			...style,
 			layers: style.layers.map((l) => (l.id === 'water-river' ? { ...l, maxzoom: 8 } : l)),
 		};
-		expect(roleWarnings(ending, { 'water.rivers': 'online' }, groups, 9, 14)).toEqual([
+		expect(roleWarnings(ending, styled({ 'water.rivers': 'online' }), groups, 9, 14)).toEqual([
 			{
 				layerId: 'water-river',
 				group: 'water.rivers',
@@ -198,17 +216,17 @@ describe('roleWarnings', () => {
 			...style,
 			layers: style.layers.map((l) => (l.id === 'water-river' ? { ...l, maxzoom: 9 } : l)),
 		};
-		expect(roleWarnings(ending, { 'water.rivers': 'switch' }, groups, 9, 14)).toEqual([]);
+		expect(roleWarnings(ending, styled({ 'water.rivers': 'switch' }), groups, 9, 14)).toEqual([]);
 	});
 
 	it('looks only at layers of the base map source', () => {
 		const others = { ...groups, land: ['foreign'] } as unknown as LayerGroupMap;
-		expect(roleWarnings(style, { land: 'switch' }, others, 9, 14)).toEqual([]);
+		expect(roleWarnings(style, styled({ land: 'switch' }), others, 9, 14)).toEqual([]);
 	});
 
 	it('has none for a style without a vector source', () => {
 		const empty: StyleSpecification = { version: 8, sources: {}, layers: [] };
-		expect(roleWarnings(empty, { buildings: 'switch' }, groups, 9, 14)).toEqual([]);
+		expect(roleWarnings(empty, styled({ buildings: 'switch' }), groups, 9, 14)).toEqual([]);
 	});
 });
 
@@ -217,7 +235,7 @@ describe('unfadedWarnings', () => {
 		expect(
 			unfadedWarnings(
 				['road-motorway'],
-				{ roads: 'switch', 'roads.motorways': 'switch' },
+				styled({ roads: 'switch', 'roads.motorways': 'switch' }),
 				groups,
 				9
 			)
@@ -232,6 +250,20 @@ describe('unfadedWarnings', () => {
 	});
 
 	it('leaves out a layer with no role set', () => {
-		expect(unfadedWarnings(['building'], {}, groups, 9)).toEqual([]);
+		expect(unfadedWarnings(['building'], styled({}), groups, 9)).toEqual([]);
+	});
+});
+
+describe('fadeWarnings', () => {
+	it('shows each layer on the group its fade is set on, or on its deepest group', () => {
+		const styles = {
+			groups: { water: { fadeIn: { zooms: 2 } } },
+			layers: { 'road-street': { fadeOut: { zooms: 1 } } },
+		};
+		const message = 'Not faded: its opacity depends on feature data';
+		expect(fadeWarnings(['water-river', 'road-street'], styles, groups)).toEqual([
+			{ layerId: 'water-river', group: 'water', kind: 'fade', message },
+			{ layerId: 'road-street', group: 'roads.streets', kind: 'fade', message },
+		]);
 	});
 });

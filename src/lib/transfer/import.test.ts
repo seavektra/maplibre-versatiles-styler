@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { osm, satellite, styleMetadata } from '@versatiles/style';
 import type { StyleSpecification } from '@versatiles/style';
+import { migrateLayerStyles } from '../style/layer_styles';
 import { countSettings, groupDiagnostics, parseImport, summarizeProvenance } from './import';
 import type { Diagnostic, ProvenanceMap } from '@versatiles/style/migrate';
 
@@ -121,8 +122,29 @@ describe('parseImport: a styler link with layer group settings', () => {
 		const roles = { 'roads.motorways': 'switch', buildings: 'auto' };
 		const link = `https://example.org/#style=toner&roles=${encodeConfig(roles)}&chart=${encodeConfig({ over: [] })}`;
 		const result = await imported(link);
-		expect(result.layerRoles).toEqual({ 'roads.motorways': 'switch' });
+		expect(result.layerStyles).toEqual({
+			groups: { 'roads.motorways': { role: 'switch' } },
+			layers: {},
+		});
 		expect(result.overChart).toEqual([]);
+	});
+
+	it('reads the styles param, and the older zooms and roles params into the same styles', async () => {
+		const styles = {
+			groups: { land: { minzoom: 6, role: 'online' } },
+			layers: { 'street-trunk': { hidden: true } },
+		};
+		const fromStyles = await imported(
+			`https://example.org/#style=toner&styles=${encodeConfig(styles)}`
+		);
+		expect(fromStyles.layerStyles).toEqual(styles);
+		const zooms = { land: { min: 6 } };
+		const roles = { land: 'online' };
+		const old = await imported(
+			`https://example.org/#style=toner&zooms=${encodeConfig(zooms)}&roles=${encodeConfig(roles)}`
+		);
+		expect(old.layerStyles).toEqual(migrateLayerStyles(zooms, { land: 'online' }));
+		expect(old.layerStyles?.groups.land).toEqual({ minzoom: 6, role: 'online' });
 	});
 
 	it('takes a chart parameter without a list of groups for the default groups', async () => {
@@ -132,7 +154,7 @@ describe('parseImport: a styler link with layer group settings', () => {
 
 	it('names none for a link without them', async () => {
 		const result = await imported('https://example.org/#style=toner');
-		expect(result.layerRoles).toBeUndefined();
+		expect(result.layerStyles).toBeUndefined();
 		expect(result.overChart).toBeUndefined();
 	});
 });
@@ -240,6 +262,16 @@ describe('parseImport: a style.json this styler wrote', () => {
 		expect(result.newGroups).toEqual(groups);
 	});
 
+	it('reads the layer styles an exported style records', async () => {
+		const options = { theme: 'gray' as const };
+		const styles = { groups: { land: { minzoom: 6, role: 'switch' } }, layers: {} };
+		const style = {
+			...osm(options),
+			metadata: styleMetadata('osm', options, { 'seavektra:layerStyles': styles }),
+		};
+		expect((await imported(JSON.stringify(style))).layerStyles).toEqual(styles);
+	});
+
 	it('reads the zoom ranges an exported style records', async () => {
 		const options = { theme: 'gray' as const };
 		const zooms = { land: { min: 6 }, 'roads.streets': { max: 15 } };
@@ -247,7 +279,10 @@ describe('parseImport: a style.json this styler wrote', () => {
 			...osm(options),
 			metadata: styleMetadata('osm', options, { 'seavektra:layerZooms': zooms }),
 		};
-		expect((await imported(JSON.stringify(style))).layerZooms).toEqual(zooms);
+		expect((await imported(JSON.stringify(style))).layerStyles).toEqual({
+			groups: { land: { minzoom: 6 }, 'roads.streets': { maxzoom: 15 } },
+			layers: {},
+		});
 	});
 
 	it('reads the source roles and the over-chart groups an exported style records', async () => {
@@ -260,7 +295,7 @@ describe('parseImport: a style.json this styler wrote', () => {
 			}),
 		};
 		const result = await imported(JSON.stringify(style));
-		expect(result.layerRoles).toEqual({ 'roads.motorways': 'switch' });
+		expect(result.layerStyles?.groups['roads.motorways']).toEqual({ role: 'switch' });
 		expect(result.overChart).toEqual(['buildings']);
 	});
 

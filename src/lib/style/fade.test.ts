@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createExpression, latest } from '@maplibre/maplibre-gl-style-spec';
 import type { StylePropertySpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { LayerSpecification } from 'maplibre-gl';
-import { fadeIn, fadeLayer, fadeOut, opacityProperties } from './fade';
+import { fadeIn, fadeLayer, fadeLayerOver, fadeOut, opacityProperties } from './fade';
 
 const spec = latest.paint_line['line-opacity'] as StylePropertySpecification;
 
@@ -292,5 +292,118 @@ describe('fadeLayer', () => {
 		const result = fadeLayer(background, 'out', 10);
 		expect(result.faded).toBe(false);
 		expect(result.layer).toBe(background);
+	});
+});
+
+describe('fadeLayerOver', () => {
+	const line = (paint: Record<string, unknown> = {}) =>
+		({ id: 'l', type: 'line', source: 's', paint }) as LayerSpecification;
+	const opacity = (layer: LayerSpecification) =>
+		(layer.paint as Record<string, unknown>)['line-opacity'];
+
+	it('fades over the given length, linearly', () => {
+		const { layer, faded } = fadeLayerOver(line({ 'line-opacity': 0.8 }), 'in', 5, 2, 'linear');
+		expect(faded).toBe(true);
+		expect(opacity(layer)).toEqual(['interpolate', ['linear'], ['zoom'], 5, 0, 7, 0.8]);
+		expect(evaluate(opacity(layer), 6)).toBeCloseTo(0.4);
+	});
+
+	it('takes a number as the base of an exponential curve', () => {
+		const { layer } = fadeLayerOver(line(), 'out', 10, 3, 1.5);
+		expect(opacity(layer)).toEqual(['interpolate', ['exponential', 1.5], ['zoom'], 10, 1, 13, 0]);
+	});
+
+	it('keeps the original’s curve outside the ramp and samples a ramp of another curve', () => {
+		const original = ['interpolate', ['exponential', 2], ['zoom'], 4, 0.2, 14, 1];
+		const { layer } = fadeLayerOver(line({ 'line-opacity': original }), 'in', 6, 1, 'linear');
+		const faded = opacity(layer) as unknown[];
+		expect(faded.slice(0, 3)).toEqual(['interpolate', ['exponential', 2], ['zoom']]);
+		// From 6 to 7 and the 8 points between, then the original's stop at 14.
+		expect(faded.length).toBe(3 + 2 * 11);
+		for (const z of [7, 9, 12, 14]) {
+			expect(evaluate(faded, z)).toBeCloseTo(evaluate(original, z), 6);
+		}
+		const end = evaluate(original, 7);
+		expect(evaluate(faded, 6)).toBe(0);
+		expect(evaluate(faded, 6.5)).toBeCloseTo(end / 2, 2);
+	});
+
+	it('samples an exponential ramp on a linear curve that is not flat outside it', () => {
+		const original = ['interpolate', ['linear'], ['zoom'], 10, 1, 14, 0.5];
+		const { layer } = fadeLayerOver(line({ 'line-opacity': original }), 'in', 6, 2, 3);
+		const faded = opacity(layer) as unknown[];
+		expect(faded[1]).toEqual(['linear']);
+		expect(evaluate(faded, 12)).toBeCloseTo(0.75);
+		// The exponential ramp from 0 to 1 over 2 zooms: (3^1 - 1) / (3^2 - 1) at its middle.
+		expect(evaluate(faded, 7)).toBeCloseTo(0.25, 2);
+	});
+
+	it('moves the whole curve with the chosen one where the original is flat outside the ramp', () => {
+		const original = ['interpolate', ['exponential', 2], ['zoom'], 4, 0.2, 6, 1, 14, 1];
+		const { layer } = fadeLayerOver(line({ 'line-opacity': original }), 'in', 7, 1, 'linear');
+		expect(opacity(layer)).toEqual(['interpolate', ['linear'], ['zoom'], 7, 0, 8, 1, 14, 1]);
+	});
+
+	it('keeps the value at the start with no ramp for a length of 0', () => {
+		const { layer } = fadeLayerOver(line({ 'line-opacity': 0.8 }), 'in', 5, 0, 'linear');
+		expect(opacity(layer)).toBe(0.8);
+		expect(fadeLayerOver(line(), 'out', 5, 0, 'linear').layer.paint).toEqual({ 'line-opacity': 1 });
+	});
+
+	it('replaces the theme’s fade-in from 0 at the start', () => {
+		const theme = ['interpolate', ['linear'], ['zoom'], 5, 0, 6, 1];
+		const hard = fadeLayerOver(line({ 'line-opacity': theme }), 'in', 5, 0, 'linear');
+		expect(opacity(hard.layer)).toBe(1);
+		const half = fadeLayerOver(line({ 'line-opacity': theme }), 'in', 5, 0.5, 'linear');
+		expect(opacity(half.layer)).toEqual(['interpolate', ['linear'], ['zoom'], 5, 0, 5.5, 1]);
+	});
+
+	it('leaves a theme fade-in that does not start at the start', () => {
+		const theme = ['interpolate', ['linear'], ['zoom'], 5, 0, 6, 1];
+		const { layer } = fadeLayerOver(line({ 'line-opacity': theme }), 'in', 3, 0, 'linear');
+		expect([3, 5, 5.5, 6].map((z) => evaluate(opacity(layer), z))).toEqual([0, 0, 0.5, 1]);
+	});
+
+	it('replaces a stepped and a legacy theme fade-in', () => {
+		const step = ['step', ['zoom'], 0, 5, 0.8, 9, 1];
+		const stepped = fadeLayerOver(line({ 'line-opacity': step }), 'in', 5, 0, 'linear');
+		expect([5, 8.5, 9].map((z) => evaluate(opacity(stepped.layer), z))).toEqual([0.8, 0.8, 1]);
+		const legacy = {
+			stops: [
+				[5, 0],
+				[6, 0.7],
+			],
+		};
+		const converted = fadeLayerOver(line({ 'line-opacity': legacy }), 'in', 5, 0, 'linear');
+		expect(opacity(converted.layer)).toBe(0.7);
+	});
+
+	it('replaces the theme’s fade-out to 0 at the end', () => {
+		const theme = ['interpolate', ['linear'], ['zoom'], 13, 1, 14, 0];
+		const hard = fadeLayerOver(line({ 'line-opacity': theme }), 'out', 14, 0, 'linear');
+		expect(opacity(hard.layer)).toBe(1);
+		const long = fadeLayerOver(line({ 'line-opacity': theme }), 'out', 12, 2, 'linear');
+		expect(opacity(long.layer)).toEqual(['interpolate', ['linear'], ['zoom'], 12, 1, 14, 0]);
+		const step = ['step', ['zoom'], 1, 13, 0];
+		const stepped = fadeLayerOver(line({ 'line-opacity': step }), 'out', 14, 0, 'linear');
+		expect(opacity(stepped.layer)).toBe(1);
+	});
+
+	it('keeps a stepped fade that lies more than one zoom from the edge', () => {
+		const late = ['step', ['zoom'], 0, 8, 1];
+		const fadingIn = fadeLayerOver(line({ 'line-opacity': late }), 'in', 5, 2, 'linear');
+		expect([5, 6, 7, 7.99, 8].map((z) => evaluate(opacity(fadingIn.layer), z))).toEqual([
+			0, 0, 0, 0, 1,
+		]);
+		const early = ['step', ['zoom'], 1, 8, 0];
+		const fadingOut = fadeLayerOver(line({ 'line-opacity': early }), 'out', 11, 1, 'linear');
+		expect([7.99, 8, 10, 11, 12].map((z) => evaluate(opacity(fadingOut.layer), z))).toEqual([
+			1, 0, 0, 0, 0,
+		]);
+	});
+
+	it('returns the layer unchanged when its opacity depends on feature data', () => {
+		const layer = line({ 'line-opacity': ['get', 'o'] });
+		expect(fadeLayerOver(layer, 'in', 5, 2, 'linear')).toEqual({ layer, faded: false });
 	});
 });

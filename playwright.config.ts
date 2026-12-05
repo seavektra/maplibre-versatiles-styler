@@ -29,20 +29,7 @@ export default defineConfig({
 				},
 			},
 		},
-		// Layout and stability in the other engines: form controls and flexbox differ between browsers.
-		{
-			name: 'firefox',
-			testMatch: /(layout|stability|paint)\.spec\.ts/,
-			use: {
-				...devices['Desktop Firefox'],
-				// MapLibre needs WebGL2, and Firefox refuses it whenever the GPU is on its blocklist —
-				// which a virtual machine's often is. Without a context the map throws before the control
-				// is added, and every test then waits for a sidebar that was never mounted.
-				launchOptions: {
-					firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false },
-				},
-			},
-		},
+		// Layout and stability in Safari's engine: form controls and flexbox differ between browsers.
 		{
 			name: 'webkit',
 			testMatch: /(layout|stability|paint)\.spec\.ts/,

@@ -17,21 +17,25 @@
 	} from '../../options/layers';
 	import InputCheckbox from '../inputs/InputCheckbox.svelte';
 	import InputNumber from '../inputs/InputNumber.svelte';
-	import InputSelect from '../inputs/InputSelect.svelte';
 	import InputSegmented from '../inputs/InputSegmented.svelte';
 	import InputText from '../inputs/InputText.svelte';
 	import InputVisibility from '../inputs/InputVisibility.svelte';
-	import type { SelectOption } from '../inputs/select';
+	import LayerStyleFields, { DASH_MODES } from './LayerStyleFields.svelte';
 	import {
 		groupLayerSummaries,
 		layerIdsOfGroup,
-		MAX_ZOOM,
-		MIN_ZOOM,
 		type LayerZooms,
 		type ZoomSpan,
 	} from '../../style/zooms';
 	import type { StyleSpecification } from 'maplibre-gl';
-	import type { LayerRoles, SourceRole } from '../../style/roles';
+	import type { RoleWarning } from '../../style/roles';
+	import {
+		resolveGroupStyle,
+		resolveLayerStyle,
+		type LayerStyle,
+		type LayerStyles,
+		type ResolvedStyle,
+	} from '../../style/layer_styles';
 	import { groupWarnings, type RoleStatus } from '../../style/role_status';
 	import { offlineLayerId } from '../../style/online';
 	import { belowChartAnchor, DEFAULT_OVER_CHART } from '../../style/chart_anchor';
@@ -43,7 +47,6 @@
 	} from '../../style/layer_mapping';
 	import {
 		LABEL_FONTS,
-		PAINT_FIELDS,
 		type LabelFont,
 		parseLayerPaint,
 		type LayerPaint,
@@ -54,13 +57,14 @@
 		layers = $bindable(),
 		defaults,
 		layerGroups,
-		zooms = $bindable(),
+		styles = $bindable(),
 		zoomDefaults = {},
 		tileZooms = {},
 		styleLayers,
-		roles = $bindable(),
+		themeLayers,
 		rolesShown = false,
 		roleState,
+		styleWarnings = [],
 		overChart = $bindable(),
 		labels,
 		newLayers = [],
@@ -71,51 +75,67 @@
 		defaults: ResolvedLayerGroups;
 		/** `osm.layerGroups` / `satellite.layerGroups`: which groups exist. */
 		layerGroups: LayerGroupMap;
-		/** The zoom ranges set for groups, by path; left out, the groups have no zoom fields. */
-		zooms?: LayerZooms;
+		/** The styles set for groups, by path; left out, the groups have no style fields. */
+		styles?: LayerStyles;
 		/** The zoom range each group has in the style as built, by path. */
 		zoomDefaults?: LayerZooms;
 		/** The zooms each tile layer is in the tiles at, by its name. */
 		tileZooms?: Record<string, ZoomSpan>;
 		/** The layers of the style on the map, for what each group's ⓘ lists. */
 		styleLayers?: StyleSpecification['layers'];
-		/** The source roles set for groups, by path; left out, the groups have no role select. */
-		roles?: LayerRoles;
+		/**
+		 * The layers of the style as built, before the styles set here and the switch to online tiles: the
+		 * values the fields show where nothing is set. Left out, the layers on the map stand in.
+		 */
+		themeLayers?: StyleSpecification['layers'];
 		/** Whether the groups show their source role: only while the map draws online tiles above. */
 		rolesShown?: boolean;
 		/** What the source roles of the style on the map come to: each layer's role, the warnings. */
 		roleState?: RoleStatus;
+		/** The warnings of the styles set here (the fades not applied), with or without online tiles. */
+		styleWarnings?: RoleWarning[];
 		/** The groups drawn over the chart; left out, the groups have no Over chart checkbox. */
 		overChart?: string[];
 		/** Names of groups by path, over the styler's own: a basemap's layer mapping sets them. */
 		labels?: Record<string, string>;
-		/** The style layers a basemap's layer mapping adds: the ⓘ of their group edits their paint. */
+		/** The style layers a basemap's layer mapping adds: their layer form edits their paint. */
 		newLayers?: NewStyleLayer[];
 		/** The paint of those layers, by id; left out, there is nothing to edit. */
 		layerPaint?: LayerPaint;
 		disabled?: boolean;
 	} = $props();
 
-	const ROLE_OPTIONS: SelectOption[] = [
-		{ value: 'auto', label: 'Auto' },
-		{ value: 'offline', label: 'Offline' },
-		{ value: 'online', label: 'Online' },
-		{ value: 'switch', label: 'Switch' },
-	];
-
 	/** Whether `path` is the group `id` or one under it. */
 	const under = (path: string, id: string) => path === id || path.startsWith(id + '.');
 
-	/** Back to the style's own zooms, Auto and the default over-chart groups, for a group and those under it. */
+	/**
+	 * Back to the style's own zooms, Auto and the default over-chart groups, for a group, those under it
+	 * and their style layers.
+	 */
 	function resetGroupSettings(id: string) {
-		if (zooms) for (const path of Object.keys(zooms)) if (under(path, id)) delete zooms[path];
-		if (roles) for (const path of Object.keys(roles)) if (under(path, id)) delete roles[path];
+		if (styles) {
+			for (const path of Object.keys(styles.groups))
+				if (under(path, id)) delete styles.groups[path];
+			for (const layerId of layerIdsOfGroup(layerGroups, id)) delete styles.layers[layerId];
+		}
 		if (layerPaint) for (const layer of newLayersOf(id)) delete layerPaint[layer.id];
 		if (overChart)
 			overChart = [
 				...overChart.filter((path) => !under(path, id)),
 				...DEFAULT_OVER_CHART.filter((path) => under(path, id)),
 			];
+	}
+
+	/** Whether a group, one under it or one of their style layers has a style or paint of its own set. */
+	function groupSettingsModified(id: string): boolean {
+		const set = (style: object | undefined) =>
+			style !== undefined && Object.keys(style).some((key) => rolesShown || key !== 'role');
+		if (styles && Object.entries(styles.groups).some(([path, g]) => under(path, id) && set(g))) {
+			return true;
+		}
+		const ids = layerIdsOfGroup(layerGroups, id);
+		if (styles && ids.some((layerId) => set(styles?.layers[layerId]))) return true;
+		return layerPaint !== undefined && ids.some((layerId) => layerPaint?.[layerId] !== undefined);
 	}
 
 	let nodes = $derived(layerNodes(layerGroups, defaults, labels));
@@ -143,8 +163,6 @@
 		};
 	}
 
-	const FONT_LABELS: Record<LabelFont, string> = { regular: 'Regular', bold: 'Bold' };
-
 	/** Sets one field of a new layer's paint; `undefined` takes it back to the default. */
 	function setPaint<K extends keyof NewLayerStyle>(
 		id: string,
@@ -161,86 +179,107 @@
 		else layerPaint[id] = sound;
 	}
 
-	const numberOf = (e: Event) => {
-		const text = (e.target as HTMLInputElement).value.trim();
-		const value = Number(text);
-		return text === '' || !Number.isFinite(value) ? undefined : value;
-	};
+	/** Groups and style layers by their expander: a group by its path, a layer by `layer:` and its ID. */
 	let expanded = $state<Record<string, boolean>>({});
 
-	// Symbols, as three words do not fit a row this deep in the tree.
-	const DASH_MODES: SelectOption[] = [
-		{ value: 'solid', label: '━━', title: 'Solid' },
-		{ value: 'dashed', label: '╍╍', title: 'Dashed' },
-		{ value: 'custom', label: '✎', title: 'Custom' },
-	];
+	const NOTHING_INHERITED: ResolvedStyle<LayerStyle> = { style: {}, origin: {} };
 
-	/** The zoom a group gets from the nearest of its parents that has one set, if any. */
-	function inheritedZoom(id: string, bound: 'min' | 'max'): number | undefined {
-		const path = id.split('.');
-		for (let length = path.length - 1; length > 0; length--) {
-			const zoom = zooms?.[path.slice(0, length).join('.')]?.[bound];
-			if (zoom !== undefined) return zoom;
+	/** What a group gets where it sets nothing: its parents' styles. */
+	function inheritedOfGroup(id: string): ResolvedStyle<LayerStyle> {
+		const parent = id.split('.').slice(0, -1).join('.');
+		return styles && parent !== '' ? resolveGroupStyle(styles, parent) : NOTHING_INHERITED;
+	}
+
+	/** What a style layer gets where it sets nothing: the styles of the groups that hold it. */
+	function inheritedOfLayer(layerId: string): ResolvedStyle<LayerStyle> {
+		return styles
+			? resolveLayerStyle({ groups: styles.groups, layers: {} }, layerGroups, layerId)
+			: NOTHING_INHERITED;
+	}
+
+	/** The names of a group path as the menu shows them: `roads.streets` is "Roads › Streets". */
+	function originLabel(path: string): string {
+		const names: string[] = [];
+		let list = nodes;
+		for (const key of path.split('.')) {
+			const node = list.find((candidate) => candidate.key === key);
+			names.push(node?.label ?? key);
+			list = node?.children ?? [];
 		}
-		return undefined;
+		return names.join(' › ');
+	}
+
+	/** Stores what a group sets, written through `styles` so that the change is saved; nothing removes it. */
+	function setGroupStyle(id: string, style: LayerStyle) {
+		if (!styles) return;
+		if (Object.keys(style).length === 0) delete styles.groups[id];
+		else styles.groups[id] = style;
+	}
+
+	function setLayerStyle(layerId: string, style: LayerStyle) {
+		if (!styles) return;
+		if (Object.keys(style).length === 0) delete styles.layers[layerId];
+		else styles.layers[layerId] = style;
+	}
+
+	/** Hides a style layer, or shows it again, which removes the setting. */
+	function setHidden(layerId: string, hidden: boolean) {
+		const style: LayerStyle = { ...styles?.layers[layerId] };
+		if (hidden) style.hidden = true;
+		else delete style.hidden;
+		setLayerStyle(layerId, style);
+	}
+
+	const hasLayer = (byId: object, id: string) => Object.prototype.hasOwnProperty.call(byId, id);
+
+	/** Each style layer of the map by its ID; for a layer split into copies, the offline one. */
+	let layersById = $derived.by(() => {
+		const byId: Record<string, StyleSpecification['layers'][number]> = {};
+		for (const layer of styleLayers ?? []) {
+			const id = offlineLayerId(layer.id);
+			if (layer.id === id || !hasLayer(byId, id)) byId[id] = layer;
+		}
+		return byId;
+	});
+
+	/** Each layer of the style as built by its ID, for the values its form shows where nothing is set. */
+	let themeById = $derived.by(() => {
+		if (!themeLayers) return layersById;
+		const byId: Record<string, StyleSpecification['layers'][number]> = {};
+		for (const layer of themeLayers) byId[layer.id] = layer;
+		return byId;
+	});
+
+	/** Whether a style layer has a style of its own, or, for one a basemap adds, paint of its own. */
+	const layerSet = (layerId: string) =>
+		styles?.layers[layerId] !== undefined || layerPaint?.[layerId] !== undefined;
+
+	/**
+	 * The style layers of a leaf group, from the group map rather than the style alone: a hidden layer
+	 * keeps its row. A layer the theme does not draw, and has no style of its own, is left out.
+	 */
+	function styleLayerIds(id: string): string[] {
+		return layerIdsOfGroup(layerGroups, id).filter(
+			(layerId) =>
+				!styleLayers || hasLayer(layersById, layerId) || styles?.layers[layerId] !== undefined
+		);
 	}
 </script>
 
-<!-- The zooms a group is drawn at: from Min zoom, hidden from Max zoom on. Empty is a parent's, or else the style's own. -->
-{#snippet zoomRange(id: string)}
-	{#if zooms}
-		{#each ['min', 'max'] as const as bound (bound)}
-			{@const usual = inheritedZoom(id, bound) ?? zoomDefaults[id]?.[bound]}
-			<InputNumber
-				label={bound === 'min' ? 'Min zoom' : 'Max zoom'}
-				hint={bound === 'min'
-					? 'The zoom this group is drawn from. The tiles must hold its data at that zoom.'
-					: 'The zoom this group is hidden from.'}
-				{disabled}
-				placeholder={usual === undefined ? 'no limit' : String(usual)}
-				bind:value={
-					() => zooms?.[id]?.[bound] ?? usual,
-					(zoom) => {
-						if (!zooms) return;
-						const range = { ...zooms[id] };
-						if (zoom === undefined || zoom === usual) delete range[bound];
-						else range[bound] = zoom;
-						if (range.min === undefined && range.max === undefined) delete zooms[id];
-						else zooms[id] = range;
-					}
-				}
-				defaultValue={usual}
-				modified={zooms[id]?.[bound] !== undefined}
-				min={MIN_ZOOM}
-				max={MAX_ZOOM}
-				step={1}
-				stepper
-				stepFrom={bound === 'max' ? MAX_ZOOM : MIN_ZOOM}
-			/>
-		{/each}
-	{/if}
-{/snippet}
-
 <!--
-	Where a group is drawn from (with online tiles above an archive only), whether it is drawn over the
-	chart, and what its role leads to.
+	What a group sets for its layers (zooms, zoom ramp, fades, source), whether it is drawn over the
+	chart, and the warnings of its layers.
 -->
-{#snippet sourceRole(id: string)}
-	{#if roles && rolesShown}
-		<InputSelect
-			label="Source"
-			hint="Where this group is drawn from. Auto: the offline file for layers that start below the switch zoom, the online tiles for those that start at it or later. Switch: both, the online tiles fading in at the switch zoom. A sub-group on Auto follows its parent."
+{#snippet groupFields(id: string)}
+	{#if styles}
+		<LayerStyleFields
+			kind="group"
+			bind:style={() => styles?.groups[id] ?? {}, (style) => setGroupStyle(id, style)}
+			inherited={inheritedOfGroup(id)}
+			{originLabel}
+			themeZooms={zoomDefaults[id]}
+			{rolesShown}
 			{disabled}
-			options={ROLE_OPTIONS}
-			bind:value={
-				() => roles?.[id] ?? 'auto',
-				(role) => {
-					if (!roles) return;
-					if (role === undefined || role === 'auto') delete roles[id];
-					else roles[id] = role as SourceRole;
-				}
-			}
-			defaultValue="auto"
 		/>
 	{/if}
 	{#if overChart && (overChart.includes(id) || (styleLayers && belowChartAnchor(styleLayers, layerGroups, id)))}
@@ -258,8 +297,9 @@
 			defaultValue={DEFAULT_OVER_CHART.includes(id)}
 		/>
 	{/if}
-	{#if rolesShown && roleState}
-		{#each groupWarnings(roleState.warnings, id) as warning (warning.message)}
+	{@const warnings = [...(rolesShown && roleState ? roleState.warnings : []), ...styleWarnings]}
+	{#if warnings.length > 0}
+		{#each groupWarnings(warnings, id) as warning (warning.message)}
 			<div class="entry">
 				<p class="warning" role="note">⚠ {warning.message}: {warning.layerIds.join(', ')}</p>
 			</div>
@@ -321,6 +361,58 @@
 	{/if}
 {/snippet}
 
+<!--
+	A leaf group's style layers: each with an eye to hide it, and behind its expander its own form, which
+	for a layer the basemap adds also edits its paint.
+-->
+{#snippet styleLayerRows(id: string)}
+	{@const ids = styles ? styleLayerIds(id) : []}
+	{#if styles && ids.length > 0}
+		<p class="style-layers-caption">Style layers</p>
+		{#each ids as layerId (layerId)}
+			{@const key = `layer:${layerId}`}
+			{@const own = styles.layers[layerId]}
+			{@const newLayer = layerPaint ? newLayers.find((layer) => layer.id === layerId) : undefined}
+			<InputVisibility
+				label={layerId}
+				name={layerId}
+				{disabled}
+				slider={false}
+				containerClass="visibility-container style-layer"
+				value={!own?.hidden}
+				modified={own !== undefined ||
+					(newLayer !== undefined && layerPaint?.[layerId] !== undefined)}
+				onchange={(value) => setHidden(layerId, value === false)}
+				onReset={() => {
+					if (styles) delete styles.layers[layerId];
+					if (newLayer && layerPaint) delete layerPaint[layerId];
+				}}
+				expanded={expanded[key] ?? false}
+				onToggle={() => (expanded[key] = !(expanded[key] ?? false))}
+			/>
+			{#if expanded[key]}
+				<div class="nested">
+					<LayerStyleFields
+						kind="layer"
+						bind:style={
+							() => styles?.layers[layerId] ?? {}, (style) => setLayerStyle(layerId, style)
+						}
+						inherited={inheritedOfLayer(layerId)}
+						{originLabel}
+						themeLayer={hasLayer(themeById, layerId) ? themeById[layerId] : undefined}
+						{newLayer}
+						paint={layerPaint?.[layerId] ?? {}}
+						paintDefaults={newLayer ? defaultPaint(newLayer) : undefined}
+						setPaint={(field, value) => setPaint(layerId, field, value)}
+						{rolesShown}
+						{disabled}
+					/>
+				</div>
+			{/if}
+		{/each}
+	{/if}
+{/snippet}
+
 <!-- What a group holds: each of its map layers, what it draws, its zooms and its fade. -->
 {#snippet groupInfo(id: string)}
 	{@const summaries = styleLayers
@@ -328,8 +420,6 @@
 		: []}
 	{@const sources = rolesShown ? roleState?.roles : undefined}
 	{@const all = layerPaint ? newLayersOf(id) : []}
-	{@const added = all.filter((layer) => layer.type !== 'symbol')}
-	{@const texts = all.filter((layer) => layer.type === 'symbol')}
 	{#if summaries.length === 0 && all.length === 0}
 		<span>No layers of this group are in the style.</span>
 	{:else if summaries.length === 0}
@@ -339,7 +429,7 @@
 			<thead
 				><tr
 					><th>Style layer</th><th>Tile layer: kinds</th><th>Zoom</th><th>Fade</th><th>Tiles</th
-					>{#if sources}<th>Source</th>{/if}</tr
+					>{#if sources}<th>Source</th>{/if}<th title="Has a style or paint of its own">Set</th></tr
 				></thead
 			>
 			<tbody>
@@ -352,181 +442,7 @@
 						<td>{layer.fade ? `${layer.fade[0]}→${layer.fade[1]}` : '—'}</td>
 						<td>{tiles ? `${tiles.min}–${tiles.max}` : '—'}</td>
 						{#if sources}<td>{sources[offlineLayerId(layer.id)] ?? '—'}</td>{/if}
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	{/if}
-	{#if added.length > 0}
-		<!-- The paint of the layers the basemap adds, which no theme colours: plain fields, as this is a tooltip. -->
-		<table class="group-info new-layer-paint">
-			<thead
-				><tr
-					><th>New layer</th><th>Colour</th><th>Width / radius</th><th>Opacity</th><th>Dash</th></tr
-				></thead
-			>
-			<tbody>
-				{#each added as layer (layer.id)}
-					{@const fields = PAINT_FIELDS[layer.type]}
-					{@const paint = layerPaint?.[layer.id] ?? {}}
-					{@const usual = defaultPaint(layer)}
-					<tr>
-						<td>{layer.id}</td>
-						<td
-							><input
-								type="color"
-								aria-label="Colour of {layer.id}"
-								{disabled}
-								value={paint.color ?? usual.color}
-								onchange={(e) => setPaint(layer.id, 'color', (e.target as HTMLInputElement).value)}
-							/></td
-						>
-						<td>
-							{#if fields.includes('width') || fields.includes('radius')}
-								{@const field = fields.includes('width') ? 'width' : 'radius'}
-								<input
-									type="number"
-									aria-label="{field === 'width' ? 'Width' : 'Radius'} of {layer.id}"
-									{disabled}
-									min="0"
-									step="0.5"
-									value={paint[field] ?? usual[field]}
-									onchange={(e) => setPaint(layer.id, field, numberOf(e))}
-								/>
-							{/if}
-						</td>
-						<td
-							><input
-								type="number"
-								aria-label="Opacity of {layer.id}"
-								{disabled}
-								min="0"
-								max="1"
-								step="0.05"
-								value={paint.opacity ?? usual.opacity}
-								onchange={(e) => {
-									const value = numberOf(e);
-									setPaint(
-										layer.id,
-										'opacity',
-										value === undefined ? undefined : Math.min(1, Math.max(0, value))
-									);
-								}}
-							/></td
-						>
-						<td>
-							{#if fields.includes('dash')}
-								<input
-									type="text"
-									aria-label="Dash pattern of {layer.id}"
-									placeholder="solid"
-									{disabled}
-									value={paint.dash ? formatDashPattern(paint.dash) : ''}
-									onchange={(e) => {
-										const text = (e.target as HTMLInputElement).value;
-										setPaint(
-											layer.id,
-											'dash',
-											text.trim() === '' ? undefined : parseDashPattern(text)
-										);
-									}}
-								/>
-							{/if}
-						</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	{/if}
-	{#if texts.length > 0}
-		<!-- The text labels the basemap adds: their font, size, colour and halo. -->
-		<table class="group-info new-layer-paint">
-			<thead
-				><tr
-					><th>New label</th><th>Font</th><th>Size</th><th>Colour</th><th>Halo</th><th
-						>Halo width</th
-					><th>Opacity</th></tr
-				></thead
-			>
-			<tbody>
-				{#each texts as layer (layer.id)}
-					{@const paint = layerPaint?.[layer.id] ?? {}}
-					{@const usual = defaultPaint(layer)}
-					<tr>
-						<td>{layer.id}</td>
-						<td
-							><select
-								aria-label="Font of {layer.id}"
-								{disabled}
-								value={paint.font ?? usual.font}
-								onchange={(e) =>
-									setPaint(layer.id, 'font', (e.target as HTMLSelectElement).value as LabelFont)}
-							>
-								{#each Object.keys(LABEL_FONTS) as LabelFont[] as font (font)}
-									<option value={font}>{FONT_LABELS[font]}</option>
-								{/each}
-							</select></td
-						>
-						<td
-							><input
-								type="number"
-								aria-label="Size of {layer.id}"
-								{disabled}
-								min="1"
-								step="1"
-								value={paint.size ?? usual.size}
-								onchange={(e) => setPaint(layer.id, 'size', numberOf(e))}
-							/></td
-						>
-						<td
-							><input
-								type="color"
-								aria-label="Colour of {layer.id}"
-								{disabled}
-								value={paint.color ?? usual.color}
-								onchange={(e) => setPaint(layer.id, 'color', (e.target as HTMLInputElement).value)}
-							/></td
-						>
-						<td
-							><input
-								type="color"
-								aria-label="Halo colour of {layer.id}"
-								{disabled}
-								value={paint.haloColor ?? usual.haloColor}
-								onchange={(e) =>
-									setPaint(layer.id, 'haloColor', (e.target as HTMLInputElement).value)}
-							/></td
-						>
-						<td
-							><input
-								type="number"
-								aria-label="Halo width of {layer.id}"
-								{disabled}
-								min="0"
-								step="0.5"
-								value={paint.haloWidth ?? usual.haloWidth}
-								onchange={(e) => setPaint(layer.id, 'haloWidth', numberOf(e))}
-							/></td
-						>
-						<td
-							><input
-								type="number"
-								aria-label="Opacity of {layer.id}"
-								{disabled}
-								min="0"
-								max="1"
-								step="0.05"
-								value={paint.opacity ?? usual.opacity}
-								onchange={(e) => {
-									const value = numberOf(e);
-									setPaint(
-										layer.id,
-										'opacity',
-										value === undefined ? undefined : Math.min(1, Math.max(0, value))
-									);
-								}}
-							/></td
-						>
+						<td>{layerSet(offlineLayerId(layer.id)) ? '●' : ''}</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -538,7 +454,7 @@
 	{#each list as node (node.key)}
 		{@const id = node.path.join('.')}
 		{@const hasChildren = node.children.length > 0}
-		{@const expandable = hasChildren || node.line || zooms !== undefined}
+		{@const expandable = hasChildren || node.line || styles !== undefined}
 		{#snippet info()}{@render groupInfo(id)}{/snippet}
 		<InputVisibility
 			label={node.label}
@@ -546,7 +462,7 @@
 			name={id}
 			{disabled}
 			value={layerValue(layers, node)}
-			modified={layerModified(layers, defaults, node)}
+			modified={layerModified(layers, defaults, node) || groupSettingsModified(id)}
 			onchange={(value) => setLayerValue(layers, node, value)}
 			onReset={() => {
 				resetLayer(layers, defaults, node);
@@ -557,12 +473,12 @@
 		/>
 		{#if expandable && expanded[id]}
 			<div class="nested group-body">
-				{@render zoomRange(id)}
-				{@render sourceRole(id)}
+				{@render groupFields(id)}
 				{#if hasChildren}
 					{@render tree(node.children)}
-				{:else if node.line}
-					{@render line(node)}
+				{:else}
+					{#if node.line}{@render line(node)}{/if}
+					{@render styleLayerRows(id)}
 				{/if}
 			</div>
 		{/if}

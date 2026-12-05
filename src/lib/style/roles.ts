@@ -1,6 +1,7 @@
 import type { LayerGroupMap } from '@versatiles/style';
 import type { StyleSpecification } from 'maplibre-gl';
 import { baseMapSourceId } from './base_map_source';
+import { groupPathsOfLayer, resolveLayerStyle, type LayerStyles } from './layer_styles';
 import { layerIdsOfGroup } from './zooms';
 
 /**
@@ -41,31 +42,46 @@ export function parseLayerRoles(value: unknown): LayerRoles {
 	return roles;
 }
 
-/** The role set for each style layer, and the path of the group it comes from, parents before sub-groups. */
+/**
+ * The role set for each style layer, and the path of the group it comes from: a layer's own role goes
+ * over its groups', a sub-group's over its parent's. A role set on the layer itself counts as set on
+ * the deepest group that holds it, where the Layers panel shows the layer.
+ */
 function explicitRoles(
-	roles: LayerRoles,
+	styles: LayerStyles,
 	groups: LayerGroupMap
 ): Map<string, { role: SourceRole; group: string }> {
-	const paths = Object.keys(roles).sort((a, b) => a.split('.').length - b.split('.').length);
 	const byLayer = new Map<string, { role: SourceRole; group: string }>();
-	for (const path of paths) {
-		if (roles[path] === 'auto') continue;
-		for (const id of layerIdsOfGroup(groups, path)) {
-			byLayer.set(id, { role: roles[path], group: path });
-		}
+	for (const id of styledLayerIds(styles, groups)) {
+		const { style, origin } = resolveLayerStyle(styles, groups, id);
+		const from = origin.role;
+		if (style.role === undefined || style.role === 'auto' || !from) continue;
+		const paths = groupPathsOfLayer(groups, id);
+		const group = from.from === 'group' ? from.path : paths[paths.length - 1];
+		byLayer.set(id, { role: style.role, group: group ?? id });
 	}
 	return byLayer;
 }
 
-/** The role set for each style layer by its ID; a sub-group's role goes over its parent's. */
-export function rolesByLayer(roles: LayerRoles, groups: LayerGroupMap): Map<string, SourceRole> {
-	return new Map([...explicitRoles(roles, groups)].map(([id, { role }]) => [id, role]));
+/** The IDs of the layers a role may be set for: those under a styled group, and those styled themselves. */
+function styledLayerIds(styles: LayerStyles, groups: LayerGroupMap): string[] {
+	const ids = new Set<string>();
+	for (const path of Object.keys(styles.groups)) {
+		for (const id of layerIdsOfGroup(groups, path)) ids.add(id);
+	}
+	for (const id of Object.keys(styles.layers)) ids.add(id);
+	return [...ids];
+}
+
+/** The role set for each style layer by its ID; a layer's own role goes over its groups'. */
+export function rolesByLayer(styles: LayerStyles, groups: LayerGroupMap): Map<string, SourceRole> {
+	return new Map([...explicitRoles(styles, groups)].map(([id, { role }]) => [id, role]));
 }
 
 /**
  * The role a layer is drawn with. A role set for it wins; otherwise the layer is offline when it starts
  * below the switch zoom `from` and online when it starts at `from` or later. The layer must already
- * have the Layers panel's zoom ranges applied (`applyLayerZooms`), as its `minzoom` is what counts.
+ * have the Layers panel's zoom ranges applied (`applyLayerStyles`), as its `minzoom` is what counts.
  */
 export function effectiveRole(
 	layer: { minzoom?: number },
@@ -81,7 +97,7 @@ export interface RoleWarning {
 	layerId: string;
 	/** The path of the group the role was set on: the sub-group when it overrides its parent. */
 	group: string;
-	kind: 'switch' | 'onlineBelowSwitch' | 'offlineAboveSwitch' | 'unfaded';
+	kind: 'switch' | 'onlineBelowSwitch' | 'offlineAboveSwitch' | 'unfaded' | 'fade';
 	message: string;
 }
 
@@ -89,18 +105,18 @@ export interface RoleWarning {
  * The warnings for the base map's layers, given the switch zoom `from` and the highest zoom the
  * offline archive holds tiles for. Only layers of the base map source with a role set on their group
  * are looked at. The style must already have the Layers panel's zoom ranges applied
- * (`applyLayerZooms`), as the layers' `minzoom` and `maxzoom` are what counts.
+ * (`applyLayerStyles`), as the layers' `minzoom` and `maxzoom` are what counts.
  */
 export function roleWarnings(
 	style: StyleSpecification,
-	roles: LayerRoles,
+	styles: LayerStyles,
 	groups: LayerGroupMap,
 	from: number,
 	archiveMaxZoom: number
 ): RoleWarning[] {
 	const source = baseMapSourceId(style);
 	if (source === undefined) return [];
-	const explicit = explicitRoles(roles, groups);
+	const explicit = explicitRoles(styles, groups);
 	const warnings: RoleWarning[] = [];
 	for (const layer of style.layers) {
 		if (!('source' in layer) || layer.source !== source) continue;
@@ -153,11 +169,11 @@ export function roleWarnings(
  */
 export function unfadedWarnings(
 	unfaded: readonly string[],
-	roles: LayerRoles,
+	styles: LayerStyles,
 	groups: LayerGroupMap,
 	from: number
 ): RoleWarning[] {
-	const explicit = explicitRoles(roles, groups);
+	const explicit = explicitRoles(styles, groups);
 	return unfaded.flatMap((layerId) => {
 		const set = explicit.get(layerId);
 		if (!set) return [];
@@ -167,6 +183,33 @@ export function unfadedWarnings(
 				group: set.group,
 				kind: 'unfaded' as const,
 				message: `Can't fade in: opacity depends on feature data; switches at z${from}`,
+			},
+		];
+	});
+}
+
+/**
+ * The warnings for the layers whose fade-in or fade-out set in the Layers panel could not be applied
+ * (`unfaded` of `applyLayerStyles`): their opacity depends on feature data. Each is shown on the group
+ * the fade was set on, or on the deepest group that holds the layer when the layer sets it itself.
+ */
+export function fadeWarnings(
+	unfaded: readonly string[],
+	styles: LayerStyles,
+	groups: LayerGroupMap
+): RoleWarning[] {
+	return unfaded.flatMap((layerId) => {
+		const { origin } = resolveLayerStyle(styles, groups, layerId);
+		const from = origin.fadeIn ?? origin.fadeOut;
+		const paths = groupPathsOfLayer(groups, layerId);
+		const group = from?.from === 'group' ? from.path : paths[paths.length - 1];
+		if (group === undefined) return [];
+		return [
+			{
+				layerId,
+				group,
+				kind: 'fade' as const,
+				message: 'Not faded: its opacity depends on feature data',
 			},
 		];
 	});

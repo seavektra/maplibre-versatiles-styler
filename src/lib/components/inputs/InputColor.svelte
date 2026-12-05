@@ -6,15 +6,21 @@
 	let {
 		label,
 		hint,
+		note,
 		name,
 		disabled = false,
 		value = $bindable(),
 		defaultValue,
 		alpha = true,
+		modified,
+		onReset,
+		allowSame = false,
 		onchange,
 	}: {
 		label: string;
 		hint?: string;
+		/** A small line under the label, e.g. where the value comes from. */
+		note?: string;
 		/** The color in the style, e.g. its option key: the tooltip of the label. */
 		name?: string;
 		disabled?: boolean;
@@ -22,13 +28,19 @@
 		defaultValue: string;
 		/** Whether the color has an alpha channel; off for options that ignore it. */
 		alpha?: boolean;
+		/** Overrides `value` differing from `defaultValue`, e.g. for a color that is set or not. */
+		modified?: boolean;
+		/** Replaces writing `defaultValue` on Reset, e.g. to remove a setting. */
+		onReset?: () => void;
+		/** Writes `value` also when the colour typed is the one shown, e.g. to pin a value inherited. */
+		allowSame?: boolean;
 		onchange?: () => void;
 	} = $props();
 
 	/** The value as shown: `#RRGGBB` or `#RRGGBBAA`; a text that is no color as it is. */
 	let shown = $derived(normalizeColor(value, alpha) ?? value);
 	let opaque = $derived(normalizeColor(value, false) ?? value);
-	let isModified = $derived(!sameColor(value, defaultValue));
+	let isModified = $derived(modified ?? !sameColor(value, defaultValue));
 	let invalid = $state(false);
 	let open = $state(false);
 	let swatch = $state<HTMLButtonElement>();
@@ -63,7 +75,7 @@
 		}
 		invalid = false;
 		input.value = color;
-		if (sameColor(color, value)) return;
+		if (sameColor(color, value) && !allowSame) return;
 		value = color;
 		onchange?.();
 	}
@@ -82,6 +94,10 @@
 
 	function reset() {
 		invalid = false;
+		if (onReset) {
+			onReset();
+			return;
+		}
 		value = defaultValue;
 		onchange?.();
 	}
@@ -90,6 +106,7 @@
 <InputRow
 	{label}
 	{hint}
+	{note}
 	{name}
 	{disabled}
 	containerClass="color-container"
