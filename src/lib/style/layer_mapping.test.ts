@@ -16,7 +16,9 @@ import {
 	type NewLayerPaint,
 	type NewStyleLayer,
 } from './layer_mapping';
-import { layerIdsOfGroup, applyLayerZooms } from './zooms';
+import { layerIdsOfGroup } from './zooms';
+import { applyLayerStyles } from './apply_layer_styles';
+import { migrateLayerStyles } from './layer_styles';
 import { rolesByLayer } from './roles';
 import { findLayerNode, layerNodes } from '../options/layers';
 
@@ -448,7 +450,11 @@ describe('mapLayerGroups', () => {
 		expect(result.labels['boundaries.country']).toBe('Land borders');
 		const nodes = layerNodes(result.groups, result.defaults);
 		expect(findLayerNode(nodes, ['boundaries', 'country'])).toBeDefined();
-		const zoomed = applyLayerZooms(themeStyle, { 'boundaries.country': { min: 5 } }, result.groups);
+		const zoomed = applyLayerStyles(
+			themeStyle,
+			migrateLayerStyles({ 'boundaries.country': { min: 5 } }, {}),
+			result.groups
+		);
 		expect(layerOf(zoomed, 'boundary-country').minzoom).toBe(5);
 	});
 
@@ -788,13 +794,17 @@ describe('zoom ranges and roles of a new group', () => {
 	it('apply to its layers', () => {
 		const mapping = maritimeMapping({ newLayers: [eez()] });
 		const { style, groups } = mapped(mapping, stateWith(mapping));
-		const zoomed = applyLayerZooms(style, { 'boundaries.maritime': { min: 3, max: 9 } }, groups);
+		const zoomed = applyLayerStyles(
+			style,
+			migrateLayerStyles({ 'boundaries.maritime': { min: 3, max: 9 } }, {}),
+			groups
+		);
 		for (const id of ['boundary-country-maritime', 'maritime-eez']) {
 			expect(layerOf(zoomed, id).minzoom).toBe(3);
 			expect(layerOf(zoomed, id).maxzoom).toBe(9);
 		}
 		expect(layerOf(zoomed, 'boundary-country').maxzoom).toBeUndefined();
-		const roles = rolesByLayer({ 'boundaries.maritime': 'online' }, groups);
+		const roles = rolesByLayer(migrateLayerStyles({}, { 'boundaries.maritime': 'online' }), groups);
 		expect([...roles]).toEqual([
 			['boundary-country-maritime', 'online'],
 			['maritime-eez', 'online'],

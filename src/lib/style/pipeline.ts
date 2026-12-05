@@ -19,9 +19,11 @@ import type { NewGroupValue } from './basemap';
 import { splitByZoom } from './online';
 import { roleStatus, type RoleStatus } from './role_status';
 import { METADATA_ROLES_KEY, rolesByLayer, type LayerRoles } from './roles';
+import { applyLayerStyles } from './apply_layer_styles';
+import type { LayerStyles } from './layer_styles';
 import type { ChosenSources, VectorSchema } from './sources';
 import { METADATA_HILLSHADE_KEY, isEmptyRamp, withHillshadeRamp, type ZoomRamp } from './zoom_ramp';
-import { applyLayerZooms, METADATA_ZOOMS_KEY, type LayerZooms } from './zooms';
+import { METADATA_ZOOMS_KEY, type LayerZooms } from './zooms';
 
 /**
  * How a vector style is built from the styler's settings: the library's style, the layer mapping, the
@@ -32,8 +34,8 @@ import { applyLayerZooms, METADATA_ZOOMS_KEY, type LayerZooms } from './zooms';
 
 /** The settings of the styler that go into a vector style, besides the library's options. */
 export interface StylerSettings {
-	layerZooms: LayerZooms;
-	layerRoles: LayerRoles;
+	/** The styles set in the Layers panel, for groups and single layers. */
+	layerStyles: LayerStyles;
 	overChart: string[];
 	colorRelief: ColorRelief;
 	hillshadeZooms: ZoomRamp;
@@ -74,9 +76,9 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 			assets,
 			sources
 		);
-	const zoomed = applyLayerZooms(
+	const zoomed = applyLayerStyles(
 		mapping ? buildMappedStyle(build, state, mapping, settings.layerPaint) : build(state),
-		settings.layerZooms,
+		settings.layerStyles,
 		groups
 	);
 	let style = zoomed;
@@ -86,14 +88,14 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 			zoomed,
 			online.tileJSON,
 			online.from,
-			rolesByLayer(settings.layerRoles, groups)
+			rolesByLayer(settings.layerStyles, groups)
 		);
 		// The colour probes of the inspector ask for none of it.
 		if (!probeColors) {
 			roles = roleStatus(
 				zoomed,
 				style,
-				settings.layerRoles,
+				settings.layerStyles,
 				groups,
 				online.from,
 				sources.vector?.maxzoom ?? online.from - 1
@@ -141,12 +143,8 @@ export function vectorExportStyle(
 	);
 	// The ranges and roles are in the layers already, and the over-chart groups in the chart anchor's
 	// record; the records let Import restore the fields that set them.
-	const {
-		layerZooms: zooms,
-		layerRoles: roles,
-		colorRelief: relief,
-		hillshadeZooms: shade,
-	} = record.settings;
+	const { layerStyles, colorRelief: relief, hillshadeZooms: shade } = record.settings;
+	const { zooms, roles } = groupZoomsAndRoles(layerStyles);
 	const recorded = {
 		...exported,
 		metadata: {
@@ -165,4 +163,23 @@ export function vectorExportStyle(
 		paint: record.settings.layerPaint,
 		newGroups: record.basemap.newGroups,
 	});
+}
+
+/**
+ * The zoom ranges and roles of the groups in the layer styles, as exports record them until they
+ * record the layer styles themselves.
+ */
+function groupZoomsAndRoles(styles: LayerStyles): { zooms: LayerZooms; roles: LayerRoles } {
+	const zooms: LayerZooms = {};
+	const roles: LayerRoles = {};
+	for (const [path, style] of Object.entries(styles.groups)) {
+		if (style.minzoom !== undefined || style.maxzoom !== undefined) {
+			zooms[path] = {
+				...(style.minzoom !== undefined ? { min: style.minzoom } : {}),
+				...(style.maxzoom !== undefined ? { max: style.maxzoom } : {}),
+			};
+		}
+		if (style.role !== undefined && style.role !== 'auto') roles[path] = style.role;
+	}
+	return { zooms, roles };
 }

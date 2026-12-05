@@ -24,6 +24,7 @@ import {
 	type VectorState,
 } from '../style/config';
 import { parseLayerMapping } from '../style/layer_mapping';
+import { migrateLayerStyles } from '../style/layer_styles';
 import { buildStylerVectorStyle, vectorExportStyle, type StylerSettings } from '../style/pipeline';
 import { PMTiles } from 'pmtiles';
 import { fetchTileJSON, type TileJSONSpecification } from '@versatiles/style';
@@ -114,8 +115,10 @@ export function readBasemapState(value: unknown): BasemapSettings {
 		...(kept.schema ? { schema: kept.schema } : {}),
 		...(kept.from !== undefined ? { onlineFrom: kept.from } : {}),
 		settings: {
-			layerZooms: zoomsFromParam(params.get('zooms')),
-			layerRoles: rolesFromParam(params.get('roles')),
+			layerStyles: migrateLayerStyles(
+				zoomsFromParam(params.get('zooms')),
+				rolesFromParam(params.get('roles'))
+			),
 			overChart: chartFromParam(params.get('chart')),
 			colorRelief: reliefFromParam(params.get('relief')),
 			hillshadeZooms: shadeFromParam(params.get('shade')),

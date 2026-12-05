@@ -4,6 +4,7 @@ import type { StyleSpecification } from 'maplibre-gl';
 import { splitByZoom } from './online';
 import { groupWarnings, roleStatus, roleSummary } from './role_status';
 import { rolesByLayer, type LayerRoles, type RoleWarning } from './roles';
+import { migrateLayerStyles } from './layer_styles';
 
 const online = {
 	tilejson: '3.0.0',
@@ -37,8 +38,9 @@ const zoomed: StyleSpecification = {
 } as StyleSpecification;
 
 function status(roles: LayerRoles) {
-	const split = splitByZoom(zoomed, online, 9, rolesByLayer(roles, groups));
-	return roleStatus(zoomed, split, roles, groups, 9, 8);
+	const styles = migrateLayerStyles({}, roles);
+	const split = splitByZoom(zoomed, online, 9, rolesByLayer(styles, groups));
+	return roleStatus(zoomed, split, styles, groups, 9, 8);
 }
 
 describe('roleStatus', () => {

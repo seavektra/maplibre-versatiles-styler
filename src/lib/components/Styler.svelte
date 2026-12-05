@@ -94,6 +94,7 @@
 	import SourceOptions from './sections/SourceOptions.svelte';
 	import { ONLINE_STATE } from '../style/online';
 	import { type LayerRoles } from '../style/roles';
+	import { migrateLayerStyles } from '../style/layer_styles';
 	import type { RoleStatus } from '../style/role_status';
 	import { DEFAULT_OVER_CHART, overChartChanges } from '../style/chart_anchor';
 	import { type ColorRelief } from '../style/color_relief';
@@ -523,8 +524,10 @@
 	/** The styler's own settings that go into the vector style, as they are now. */
 	function stylerSettings(): StylerSettings {
 		return {
-			layerZooms: $state.snapshot(layerZooms) as LayerZooms,
-			layerRoles: $state.snapshot(layerRoles) as LayerRoles,
+			layerStyles: migrateLayerStyles(
+				$state.snapshot(layerZooms) as LayerZooms,
+				$state.snapshot(layerRoles) as LayerRoles
+			),
 			overChart: $state.snapshot(overChart) as string[],
 			colorRelief: $state.snapshot(colorRelief) as ColorRelief,
 			hillshadeZooms: $state.snapshot(hillshadeZooms) as ZoomRamp,
