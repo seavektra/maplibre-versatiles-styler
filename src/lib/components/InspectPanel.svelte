@@ -132,11 +132,22 @@
 			}
 			case 'hidden':
 				return `Its layer group is hidden: ${reason.groups.join(', ')}.`;
+			case 'layers-hidden':
+				return `Its layer is hidden in the Layers panel: ${reason.layers.join(', ')}.`;
 			case 'unstyled':
 				return 'No style layer draws features like it.';
 		}
 	}
+
+	/** Escape closes the panel, unless something inside it or a dialog above it used the key first. */
+	function handleKeydown(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || e.defaultPrevented) return;
+		if ((e.target as Element | null)?.closest?.('[aria-modal="true"]')) return;
+		onclose();
+	}
 </script>
+
+<svelte:window onkeydown={handleKeydown} />
 
 <div class="maplibregl-versatiles-styler inspect-layer" {@attach portalTo(container)}>
 	<div class="inspect-popup inspect-panel" role="dialog" aria-label="What is here">

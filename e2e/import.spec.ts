@@ -103,6 +103,8 @@ test('round-trips a style.json exported from this styler, exactly', async ({ pag
 	await getMapStyle(page);
 	await page.getByRole('button', { name: 'Export' }).click();
 	const exportPanel = page.getByRole('dialog', { name: 'Export style' });
+	// The dialog opens on the SeaVektra app's style, which leaves the styler's records out.
+	await exportPanel.getByRole('radio', { name: 'MapLibre' }).click();
 	const [download] = await Promise.all([
 		page.waitForEvent('download'),
 		exportPanel.getByRole('button', { name: 'Download' }).click(),

@@ -104,7 +104,9 @@ test.describe('tile source discovery', () => {
 		await expect(overlayCheckbox).toBeChecked();
 	});
 
-	test('disables terrain and hillshade when elevation is missing', async ({ page }) => {
+	test('disables terrain, hillshade and colour by height when elevation is missing', async ({
+		page,
+	}) => {
 		await withoutSources(page, 'elevation-raster');
 		await open(page);
 
@@ -113,7 +115,8 @@ test.describe('tile source discovery', () => {
 		);
 		await expect(elevationDetails.locator('.section-description')).toContainText('Unavailable');
 		const checkboxes = elevationDetails.locator('input[type="checkbox"]');
-		await expect(checkboxes).toHaveCount(2);
+		// Terrain, Hillshade and Colour by height.
+		await expect(checkboxes).toHaveCount(3);
 		for (const checkbox of await checkboxes.all()) await expect(checkbox).toBeDisabled();
 	});
 });

@@ -8,8 +8,16 @@ import {
 	type ProvenanceMap,
 } from '@versatiles/style/migrate';
 import { decodeConfig } from './hash';
-import { METADATA_ZOOMS_KEY, parseLayerZooms, type LayerZooms } from '../style/zooms';
-import { METADATA_ROLES_KEY, parseLayerRoles, type LayerRoles } from '../style/roles';
+import { METADATA_ZOOMS_KEY, parseLayerZooms } from '../style/zooms';
+import { METADATA_ROLES_KEY, parseLayerRoles } from '../style/roles';
+import {
+	isEmptyLayerStyles,
+	METADATA_LAYER_STYLES_KEY,
+	migrateLayerStyles,
+	parseLayerStyles,
+	type LayerStyles,
+} from '../style/layer_styles';
+import { stylesFromParam } from './layer_params';
 import { METADATA_CHART_KEY, parseOverChart } from '../style/chart_anchor';
 import { METADATA_RELIEF_KEY, parseColorRelief, type ColorRelief } from '../style/color_relief';
 import {
@@ -71,10 +79,11 @@ export interface ImportResult {
 	 * styler exported. They say more than `origin`, and go before it.
 	 */
 	sources?: ChosenSources;
-	/** The zoom ranges of layer groups the import records: a styler link or a style.json it exported. */
-	layerZooms?: LayerZooms;
-	/** The source roles of layer groups the import records, as for `layerZooms`. */
-	layerRoles?: LayerRoles;
+	/**
+	 * The styles of layer groups and layers the import records: a styler link or a style.json it
+	 * exported, older ones migrated.
+	 */
+	layerStyles?: LayerStyles;
 	/**
 	 * The groups drawn over the chart, where the import says: a styler link that names them, or a
 	 * style.json it exported. An empty list is one that names none; left out, the import says nothing.
@@ -84,9 +93,9 @@ export interface ImportResult {
 	colorRelief?: ColorRelief;
 	/** The hillshade's zooms and intensity at max zoom, as for `colorRelief`. */
 	hillshadeZooms?: ZoomRamp;
-	/** The paint of a basemap mapping's new style layers, as for `layerZooms`. */
+	/** The paint of a basemap mapping's new style layers, as for `layerStyles`. */
 	layerPaint?: LayerPaint;
-	/** The settings of a basemap mapping's new groups, by path, as for `layerZooms`. */
+	/** The settings of a basemap mapping's new groups, by path, as for `layerStyles`. */
 	newGroups?: Record<string, NewGroupValue>;
 }
 
@@ -213,8 +222,11 @@ function parseLink(text: string): ImportOutcome | undefined {
 	const encoded = params.get('config');
 	const config = encoded ? decodeConfig(encoded) : {};
 	const sources = parseSources(decodeConfig(params.get('sources') ?? ''));
-	const layerZooms = parseLayerZooms(decodeConfig(params.get('zooms') ?? ''));
-	const layerRoles = parseLayerRoles(decodeConfig(params.get('roles') ?? ''));
+	const layerStyles = stylesFromParam(
+		params.get('styles'),
+		params.get('zooms'),
+		params.get('roles')
+	);
 	const chart = decodeConfig(params.get('chart') ?? '');
 	const relief = parseColorRelief(decodeConfig(params.get('relief') ?? ''));
 	const shade = parseZoomRamp(decodeConfig(params.get('shade') ?? ''));
@@ -235,8 +247,7 @@ function parseLink(text: string): ImportOutcome | undefined {
 			config: config ?? {},
 			...NOTHING_TO_REPORT,
 			...(sources ? { sources } : {}),
-			...(Object.keys(layerZooms).length > 0 ? { layerZooms } : {}),
-			...(Object.keys(layerRoles).length > 0 ? { layerRoles } : {}),
+			...(isEmptyLayerStyles(layerStyles) ? {} : { layerStyles }),
 			...(chart ? { overChart: parseOverChart(chart.over) } : {}),
 			...(relief ? { colorRelief: relief } : {}),
 			...(isEmptyRamp(shade) ? {} : { hillshadeZooms: shade }),
@@ -311,32 +322,31 @@ function fromGuess(guess: OptionsGuess): ImportOutcome {
 }
 
 /**
- * The settings of layer groups a style records, as a part of the import result: their zoom ranges,
- * their source roles and the groups drawn over the chart. Nothing of what it records none of.
+ * The settings of layer groups a style records, as a part of the import result: their styles (what the
+ * Layers panel sets per group and per layer: zoom ranges, fades, colours, source roles and so on) and the groups drawn over the chart. Nothing of what it records none of.
  */
 function layerSettingsOf(
 	style: StyleSpecification
 ): Pick<
 	ImportResult,
-	| 'layerZooms'
-	| 'layerRoles'
-	| 'overChart'
-	| 'colorRelief'
-	| 'hillshadeZooms'
-	| 'layerPaint'
-	| 'newGroups'
+	'layerStyles' | 'overChart' | 'colorRelief' | 'hillshadeZooms' | 'layerPaint' | 'newGroups'
 > {
 	const metadata = style.metadata as Record<string, unknown> | undefined;
-	const layerZooms = parseLayerZooms(metadata?.[METADATA_ZOOMS_KEY]);
-	const layerRoles = parseLayerRoles(metadata?.[METADATA_ROLES_KEY]);
+	// A style exported before the layer styles had their own record holds zoom ranges and roles.
+	const layerStyles =
+		metadata?.[METADATA_LAYER_STYLES_KEY] !== undefined
+			? parseLayerStyles(metadata[METADATA_LAYER_STYLES_KEY])
+			: migrateLayerStyles(
+					parseLayerZooms(metadata?.[METADATA_ZOOMS_KEY]),
+					parseLayerRoles(metadata?.[METADATA_ROLES_KEY])
+				);
 	const chart = metadata?.[METADATA_CHART_KEY];
 	const relief = parseColorRelief(metadata?.[METADATA_RELIEF_KEY]);
 	const shade = parseZoomRamp(metadata?.[METADATA_HILLSHADE_KEY]);
 	const paint = parseLayerPaint(metadata?.[METADATA_LAYER_PAINT_KEY]);
 	const groups = parseNewGroupValues(metadata?.[METADATA_NEW_GROUPS_KEY]);
 	return {
-		...(Object.keys(layerZooms).length > 0 ? { layerZooms } : {}),
-		...(Object.keys(layerRoles).length > 0 ? { layerRoles } : {}),
+		...(isEmptyLayerStyles(layerStyles) ? {} : { layerStyles }),
 		...(chart !== null && typeof chart === 'object'
 			? { overChart: parseOverChart((chart as Record<string, unknown>).over) }
 			: {}),

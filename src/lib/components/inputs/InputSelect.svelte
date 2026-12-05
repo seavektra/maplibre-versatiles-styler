@@ -5,6 +5,7 @@
 	let {
 		label,
 		hint,
+		note,
 		disabled = false,
 		value = $bindable(),
 		defaultValue,
@@ -18,6 +19,8 @@
 	}: {
 		label: string;
 		hint?: string;
+		/** A small line under the label, e.g. where the value comes from. */
+		note?: string;
 		disabled?: boolean;
 		/** `undefined` shows `placeholder`, e.g. for a group whose topics differ. */
 		value: string | undefined;
@@ -74,6 +77,7 @@
 <InputRow
 	{label}
 	{hint}
+	{note}
 	{disabled}
 	containerClass="select-container"
 	{isModified}

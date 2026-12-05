@@ -655,6 +655,19 @@ $chevron-down: "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E
 				}
 			}
 
+			// Where a value comes from, on a line of its own under the label: "from Roads", "theme".
+			.label:has(> .note) {
+				flex-wrap: wrap;
+				row-gap: 0;
+			}
+
+			.note {
+				flex-basis: 100%;
+				font-size: 11px;
+				line-height: 1.3;
+				color: var(--muted);
+			}
+
 			.warning {
 				grid-column: 1 / -1;
 				margin: 4px 0 0;
@@ -924,6 +937,12 @@ $chevron-down: "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E
 				& + .visibility-container,
 				& + .nested {
 					margin-top: -6px;
+				}
+
+				// A style layer of a group: its ID, which may be long, wraps rather than leaving the row.
+				&.style-layer label {
+					font: 12px/1.3 var(--font-mono);
+					overflow-wrap: anywhere;
 				}
 
 				&:has(button.eye[aria-checked='false']) label {
@@ -1267,6 +1286,15 @@ $chevron-down: "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E
 			}
 		}
 
+		// "Style layers": the caption over the rows of a group's style layers.
+		.style-layers-caption {
+			margin: 4px 0 0;
+			font-size: 11px;
+			letter-spacing: 0.06em;
+			text-transform: uppercase;
+			color: var(--muted);
+		}
+
 		// An expanded layer group ends with a line, so that the next group stands apart.
 		.nested.group-body {
 			padding-bottom: 10px;
@@ -1453,26 +1481,6 @@ $chevron-down: "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E
 					font-family: var(--font-mono);
 					white-space: nowrap;
 				}
-			}
-		}
-
-		// The paint of a basemap's new style layers: small plain fields in the table.
-		.new-layer-paint {
-			margin-top: 6px;
-
-			input,
-			select {
-				width: 5em;
-				font: inherit;
-			}
-
-			select {
-				width: auto;
-			}
-
-			input[type='color'] {
-				width: 2.5em;
-				padding: 0;
 			}
 		}
 

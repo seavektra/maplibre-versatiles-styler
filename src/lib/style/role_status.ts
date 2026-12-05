@@ -1,13 +1,8 @@
 import type { LayerGroupMap } from '@versatiles/style';
 import type { StyleSpecification } from 'maplibre-gl';
 import { onlineSplit, OVERLAP_SUFFIX } from './online';
-import {
-	roleWarnings,
-	unfadedWarnings,
-	type EffectiveRole,
-	type LayerRoles,
-	type RoleWarning,
-} from './roles';
+import { roleWarnings, unfadedWarnings, type EffectiveRole, type RoleWarning } from './roles';
+import type { LayerStyles } from './layer_styles';
 
 /** What the source roles of a split style come to, for the styler to show. */
 export interface RoleStatus {
@@ -26,12 +21,12 @@ export interface RoleStatus {
 
 /**
  * The status of the source roles: `zoomed` is the style with the Layers panel's zoom ranges applied
- * (`applyLayerZooms`), `split` the same style after `splitByZoom` at the switch zoom `from`.
+ * (`applyLayerStyles`), `split` the same style after `splitByZoom` at the switch zoom `from`.
  */
 export function roleStatus(
 	zoomed: StyleSpecification,
 	split: StyleSpecification,
-	roles: LayerRoles,
+	styles: LayerStyles,
 	groups: LayerGroupMap,
 	from: number,
 	archiveMaxZoom: number
@@ -44,8 +39,8 @@ export function roleStatus(
 	return {
 		roles: effective,
 		warnings: [
-			...roleWarnings(zoomed, roles, groups, from, archiveMaxZoom),
-			...unfadedWarnings(record?.unfaded ?? [], roles, groups, from),
+			...roleWarnings(zoomed, styles, groups, from, archiveMaxZoom),
+			...unfadedWarnings(record?.unfaded ?? [], styles, groups, from),
 		],
 		drawnTwice,
 		preloads: switching.length > 0,

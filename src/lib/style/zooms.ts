@@ -60,80 +60,6 @@ function collectIds(node: unknown): string[] {
 	return Object.values(node).flatMap(collectIds);
 }
 
-/** The style with the zoom ranges set on the layers of their groups, parents before sub-groups. */
-export function applyLayerZooms(
-	style: StyleSpecification,
-	zooms: LayerZooms,
-	groups: LayerGroupMap
-): StyleSpecification {
-	const paths = Object.keys(zooms).sort((a, b) => a.split('.').length - b.split('.').length);
-	if (paths.length === 0) return style;
-	const byLayer = new Map<string, ZoomRange>();
-	for (const path of paths) {
-		for (const id of layerIdsOfGroup(groups, path)) {
-			byLayer.set(id, { ...byLayer.get(id), ...definedOf(zooms[path]) });
-		}
-	}
-	return {
-		...style,
-		layers: style.layers.map((layer) => {
-			const range = byLayer.get(layer.id);
-			if (!range) return layer;
-			const paint =
-				range.min !== undefined && 'paint' in layer && layer.paint
-					? { paint: fadeInBy(layer.paint as Record<string, unknown>, layer.minzoom, range.min) }
-					: {};
-			return {
-				...layer,
-				...paint,
-				...(range.min !== undefined ? { minzoom: range.min } : {}),
-				...(range.max !== undefined ? { maxzoom: range.max } : {}),
-			};
-		}),
-	};
-}
-
-/**
- * The paint with every opacity that fades in from 0 by zoom moved by as much as the layer's min zoom
- * moved: forest drawn from z6 instead of z7 fades in over z6→7 instead of z7→8. Where the layer
- * itself has no `minzoom`, it starts where its fade starts.
- */
-function fadeInBy(
-	paint: Record<string, unknown>,
-	ownMin: number | undefined,
-	min: number
-): Record<string, unknown> {
-	let changed = false;
-	const result: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(paint)) {
-		const moved = key.endsWith('-opacity') ? movedFadeIn(value, ownMin, min) : undefined;
-		result[key] = moved ?? value;
-		if (moved) changed = true;
-	}
-	return changed ? result : paint;
-}
-
-/** A `["interpolate", …, ["zoom"], z0, 0, z1, v1, …]` with its stops moved by `min - start`. */
-function movedFadeIn(
-	value: unknown,
-	ownMin: number | undefined,
-	min: number
-): unknown[] | undefined {
-	if (!Array.isArray(value) || value[0] !== 'interpolate') return undefined;
-	const input = value[2];
-	if (!Array.isArray(input) || input[0] !== 'zoom' || value.length < 7) return undefined;
-	const stops = value.slice(3);
-	if (stops.length % 2 !== 0 || stops[1] !== 0) return undefined;
-	if (!stops.every((v, i) => i % 2 === 1 || typeof v === 'number')) return undefined;
-	const shift = min - (ownMin ?? (stops[0] as number));
-	if (shift === 0) return undefined;
-	return [...value.slice(0, 3), ...stops.map((v, i) => (i % 2 === 0 ? (v as number) + shift : v))];
-}
-
-function definedOf(range: ZoomRange): ZoomRange {
-	return Object.fromEntries(Object.entries(range).filter(([, v]) => v !== undefined));
-}
-
 /**
  * The zoom range each group has in a style as built: the lowest `minzoom` and the highest `maxzoom`
  * of its layers, by group path. A bound no layer sets is left out.
@@ -207,6 +133,8 @@ export interface LayerSummary {
 	max?: number;
 	/** The zooms its opacity fades in over, from 0 to full. */
 	fade?: [number, number];
+	/** How many zooms its opacity fades out over, ending at 0 at its `maxzoom`. */
+	fadeOut?: number;
 }
 
 /**
@@ -239,8 +167,10 @@ export function summarizeLayer(layer: StyleSpecification['layers'][number]): Lay
 		const fade = key.endsWith('-opacity') ? fadeOf(value) : undefined;
 		if (fade) {
 			summary.fade = fade;
-			break;
 		}
+		const fadeOut = key.endsWith('-opacity') ? fadeOutOf(value, layer.maxzoom) : undefined;
+		if (fadeOut !== undefined) summary.fadeOut = fadeOut;
+		if (fade || fadeOut !== undefined) break;
 	}
 	return summary;
 }
@@ -272,4 +202,17 @@ function fadeOf(value: unknown): [number, number] | undefined {
 	const [z0, v0, z1] = value.slice(3);
 	if (typeof z0 !== 'number' || v0 !== 0 || typeof z1 !== 'number') return undefined;
 	return [z0, z1];
+}
+
+/** The zooms an opacity fades out over: a zoom interpolation whose last stop is 0 at `maxzoom`, from the stop before it. */
+function fadeOutOf(value: unknown, maxzoom: number | undefined): number | undefined {
+	if (maxzoom === undefined || !Array.isArray(value) || value[0] !== 'interpolate')
+		return undefined;
+	const input = value[2];
+	if (!Array.isArray(input) || input[0] !== 'zoom') return undefined;
+	const stops = value.slice(3);
+	if (stops.length < 4) return undefined;
+	const [zPrev, , zLast, vLast] = stops.slice(-4);
+	if (typeof zPrev !== 'number' || zLast !== maxzoom || vLast !== 0) return undefined;
+	return maxzoom - zPrev;
 }
