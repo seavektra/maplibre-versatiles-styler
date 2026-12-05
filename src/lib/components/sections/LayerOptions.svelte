@@ -75,7 +75,7 @@
 		defaults: ResolvedLayerGroups;
 		/** `osm.layerGroups` / `satellite.layerGroups`: which groups exist. */
 		layerGroups: LayerGroupMap;
-		/** The styles set for groups, by path; left out, the groups have no zoom or source fields. */
+		/** The styles set for groups, by path; left out, the groups have no style fields. */
 		styles?: LayerStyles;
 		/** The zoom range each group has in the style as built, by path. */
 		zoomDefaults?: LayerZooms;
@@ -128,9 +128,13 @@
 
 	/** Whether a group, one under it or one of their style layers has a style or paint of its own set. */
 	function groupSettingsModified(id: string): boolean {
-		if (styles && Object.keys(styles.groups).some((path) => under(path, id))) return true;
+		const set = (style: object | undefined) =>
+			style !== undefined && Object.keys(style).some((key) => rolesShown || key !== 'role');
+		if (styles && Object.entries(styles.groups).some(([path, g]) => under(path, id) && set(g))) {
+			return true;
+		}
 		const ids = layerIdsOfGroup(layerGroups, id);
-		if (styles && ids.some((layerId) => styles?.layers[layerId] !== undefined)) return true;
+		if (styles && ids.some((layerId) => set(styles?.layers[layerId]))) return true;
 		return layerPaint !== undefined && ids.some((layerId) => layerPaint?.[layerId] !== undefined);
 	}
 

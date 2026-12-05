@@ -209,7 +209,7 @@ export function fadeWarnings(
 				layerId,
 				group,
 				kind: 'fade' as const,
-				message: 'fade not applied: opacity depends on feature data',
+				message: 'Not faded: its opacity depends on feature data',
 			},
 		];
 	});

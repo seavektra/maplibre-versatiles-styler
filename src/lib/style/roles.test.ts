@@ -260,7 +260,7 @@ describe('fadeWarnings', () => {
 			groups: { water: { fadeIn: { zooms: 2 } } },
 			layers: { 'road-street': { fadeOut: { zooms: 1 } } },
 		};
-		const message = 'fade not applied: opacity depends on feature data';
+		const message = 'Not faded: its opacity depends on feature data';
 		expect(fadeWarnings(['water-river', 'road-street'], styles, groups)).toEqual([
 			{ layerId: 'water-river', group: 'water', kind: 'fade', message },
 			{ layerId: 'road-street', group: 'roads.streets', kind: 'fade', message },

@@ -25,6 +25,7 @@ import {
 } from '../style/config';
 import { parseLayerMapping } from '../style/layer_mapping';
 import { buildStylerVectorStyle, vectorExportStyle, type StylerSettings } from '../style/pipeline';
+import type { RoleWarning } from '../style/roles';
 import { PMTiles } from 'pmtiles';
 import { fetchTileJSON, type TileJSONSpecification } from '@versatiles/style';
 import { archiveUrl, loadArchiveTileJSON, pmtilesUrl, registerPMTiles } from '../style/pmtiles';
@@ -218,9 +219,7 @@ export function buildBasemapStyleFrom(
 		settings: read.settings,
 	});
 	warnings.push(...basemapWarnings(mapping, style, vector));
-	warnings.push(
-		...[...(roles?.warnings ?? []), ...styleWarnings].map((warning) => warning.message)
-	);
+	warnings.push(...warningMessages([...(roles?.warnings ?? []), ...styleWarnings]));
 
 	const parsed = parseLayerMapping(mappingValue).mapping;
 	const minimal = minimalConfig(
@@ -301,4 +300,26 @@ async function freshArchiveTileJSON(url: string): Promise<TileJSONSpecification>
 	const tileJSON = await new PMTiles(address).getTileJson(pmtilesUrl(address));
 	// An archive of raster tiles has no layers, and the key is left out rather than `undefined`.
 	return JSON.parse(JSON.stringify(tileJSON)) as TileJSONSpecification;
+}
+
+/** The messages of role and fade warnings; a fade warning names its layers, one message for all of them. */
+function warningMessages(list: readonly RoleWarning[]): string[] {
+	const fadeLayers = new Map<string, string[]>();
+	const messages: string[] = [];
+	for (const warning of list) {
+		if (warning.kind !== 'fade') {
+			messages.push(warning.message);
+			continue;
+		}
+		const ids = fadeLayers.get(warning.message);
+		if (ids) ids.push(warning.layerId);
+		else {
+			fadeLayers.set(warning.message, [warning.layerId]);
+			messages.push(warning.message);
+		}
+	}
+	return messages.map((message) => {
+		const ids = fadeLayers.get(message);
+		return ids ? `${message}: ${[...new Set(ids)].join(', ')}` : message;
+	});
 }

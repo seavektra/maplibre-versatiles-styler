@@ -132,6 +132,8 @@
 			}
 			case 'hidden':
 				return `Its layer group is hidden: ${reason.groups.join(', ')}.`;
+			case 'layers-hidden':
+				return `Its layer is hidden in the Layers panel: ${reason.layers.join(', ')}.`;
 			case 'unstyled':
 				return 'No style layer draws features like it.';
 		}

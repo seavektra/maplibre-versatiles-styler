@@ -43,6 +43,8 @@ export type UndrawnReason =
 	| { kind: 'not-shown'; layers: LayerSummary[]; labels: boolean }
 	/** The layer groups that would draw it are hidden. */
 	| { kind: 'hidden'; groups: string[] }
+	/** The only style layers that draw it are hidden in the Layers panel (`visibility: none`). */
+	| { kind: 'layers-hidden'; layers: string[] }
 	/** No style layer draws features like it. */
 	| { kind: 'unstyled' };
 
@@ -433,7 +435,8 @@ export function undrawnReason(
 		'source-layer' in layer &&
 		layer['source-layer'] === feature.sourceLayer &&
 		matchesFilter('filter' in layer ? layer.filter : undefined, feature, geometryType);
-	const drawing = current.filter(reads);
+	const isHidden = (layer: StyleLayer) => layer.layout?.visibility === 'none';
+	const drawing = current.filter((layer) => reads(layer) && !isHidden(layer));
 	if (drawing.length > 0) {
 		const inZoom = (layer: StyleLayer) =>
 			zoom >= (layer.minzoom ?? 0) && zoom < (layer.maxzoom ?? Infinity);
@@ -455,7 +458,12 @@ export function undrawnReason(
 				.map(pathLabel)
 		),
 	];
-	return groups.length > 0 ? { kind: 'hidden', groups } : { kind: 'unstyled' };
+	if (groups.length > 0) return { kind: 'hidden', groups };
+	const hiddenLayers = current.filter((layer) => reads(layer) && isHidden(layer));
+	if (hiddenLayers.length > 0) {
+		return { kind: 'layers-hidden', layers: hiddenLayers.map((layer) => layer.id) };
+	}
+	return { kind: 'unstyled' };
 }
 
 /** A feature as `queryRenderedFeatures` reports it, with the style layer that drew it. */

@@ -121,6 +121,8 @@
 		return fade ? fade[1] - fade[0] : undefined;
 	});
 
+	let themeFadeOut = $derived(themeLayer ? summarizeLayer(themeLayer).fadeOut : undefined);
+
 	let colorProperty = $derived(themeLayer ? COLOR_PROPERTY[themeLayer.type] : undefined);
 
 	/** A colour the layer is drawn with: its colour, or else the first colour of its expression. */
@@ -210,6 +212,7 @@
 	bind:fade={() => style.fadeOut, (fade) => set('fadeOut', fade)}
 	inherited={inherited.style.fadeOut}
 	origin={noteOf('fadeOut')}
+	themeZooms={themeFadeOut}
 	{disabled}
 />
 {#if rolesShown}

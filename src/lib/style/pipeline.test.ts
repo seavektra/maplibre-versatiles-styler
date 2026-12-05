@@ -61,7 +61,7 @@ describe('buildStylerVectorStyle', () => {
 		layerId: 'land-forest',
 		group: 'land',
 		kind: 'fade',
-		message: 'fade not applied: opacity depends on feature data',
+		message: 'Not faded: its opacity depends on feature data',
 	};
 
 	it('warns of a fade not applied without online tiles', () => {

@@ -120,9 +120,9 @@
 	}
 	/** The groups with anything set (a source role only where roles show) and the layers with a style. */
 	let styleChanges = $derived(
-		Object.values(styles.groups).filter((group) =>
-			rolesShown ? Object.keys(group).length > 0 : Object.keys(group).some((key) => key !== 'role')
-		).length + Object.keys(styles.layers).length
+		[...Object.values(styles.groups), ...Object.values(styles.layers)].filter((style) =>
+			Object.keys(style).some((key) => rolesShown || key !== 'role')
+		).length
 	);
 	function resetElevation() {
 		options.features.terrain = defaults.features.terrain;

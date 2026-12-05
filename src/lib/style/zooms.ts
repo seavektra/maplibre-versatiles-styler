@@ -133,6 +133,8 @@ export interface LayerSummary {
 	max?: number;
 	/** The zooms its opacity fades in over, from 0 to full. */
 	fade?: [number, number];
+	/** How many zooms its opacity fades out over, ending at 0 at its `maxzoom`. */
+	fadeOut?: number;
 }
 
 /**
@@ -165,8 +167,10 @@ export function summarizeLayer(layer: StyleSpecification['layers'][number]): Lay
 		const fade = key.endsWith('-opacity') ? fadeOf(value) : undefined;
 		if (fade) {
 			summary.fade = fade;
-			break;
 		}
+		const fadeOut = key.endsWith('-opacity') ? fadeOutOf(value, layer.maxzoom) : undefined;
+		if (fadeOut !== undefined) summary.fadeOut = fadeOut;
+		if (fade || fadeOut !== undefined) break;
 	}
 	return summary;
 }
@@ -198,4 +202,17 @@ function fadeOf(value: unknown): [number, number] | undefined {
 	const [z0, v0, z1] = value.slice(3);
 	if (typeof z0 !== 'number' || v0 !== 0 || typeof z1 !== 'number') return undefined;
 	return [z0, z1];
+}
+
+/** The zooms an opacity fades out over: a zoom interpolation whose last stop is 0 at `maxzoom`, from the stop before it. */
+function fadeOutOf(value: unknown, maxzoom: number | undefined): number | undefined {
+	if (maxzoom === undefined || !Array.isArray(value) || value[0] !== 'interpolate')
+		return undefined;
+	const input = value[2];
+	if (!Array.isArray(input) || input[0] !== 'zoom') return undefined;
+	const stops = value.slice(3);
+	if (stops.length < 4) return undefined;
+	const [zPrev, , zLast, vLast] = stops.slice(-4);
+	if (typeof zPrev !== 'number' || zLast !== maxzoom || vLast !== 0) return undefined;
+	return maxzoom - zPrev;
 }

@@ -349,7 +349,7 @@
 		const defaults = vectorDefaults(currentStyleKey as Palette);
 		return basemapMapping ? withNewGroups(defaults, basemapMapping) : defaults;
 	});
-	/** The styles set for the vector style's layer groups and layers: zoom ranges and source roles. */
+	/** The styles set for the vector style's layer groups and layers: zoom ranges, fades, colours, source roles and so on. */
 	let layerStyles = $state<LayerStyles>(emptyLayerStyles());
 	/** The layer groups drawn over the chart, by group path. */
 	let overChart = $state<string[]>([...DEFAULT_OVER_CHART]);
@@ -1051,7 +1051,7 @@
 
 	// Opening and closing the panel is part of the shared state: a link shows the map as it was left.
 	$effect(() => hashManager?.setPanelOpen(paneOpen));
-	// And so are the styles of the layer groups: their zoom ranges and source roles. The older `zooms`
+	// And so are the styles of the layer groups: what the Layers panel sets for them and for single layers. The older `zooms`
 	// and `roles` params are cleared, as the styles hold what they held.
 	$effect(() => {
 		const styles = $state.snapshot(layerStyles) as LayerStyles;

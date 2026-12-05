@@ -157,6 +157,17 @@ describe('undrawnReason', () => {
 		).toEqual({ kind: 'hidden', groups: ['land › park'] });
 	});
 
+	it('does not count a layer hidden in the Layers panel as drawing the feature', () => {
+		const hidden: StyleLayer = { ...forestLayer, layout: { visibility: 'none' } } as StyleLayer;
+		expect(undrawnReason(forest, 'Polygon', 8, [hidden], [hidden], groupOf)).toEqual({
+			kind: 'layers-hidden',
+			layers: ['land-forest'],
+		});
+		expect(
+			undrawnReason(forest, 'Polygon', 8, [hidden, forestLayer], [forestLayer], groupOf).kind
+		).toBe('not-shown');
+	});
+
 	it('says no layer draws a feature like it', () => {
 		const sand: TileFeature = { sourceLayer: 'land', properties: { kind: 'sand' } };
 		expect(

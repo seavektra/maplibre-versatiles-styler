@@ -322,8 +322,8 @@ function fromGuess(guess: OptionsGuess): ImportOutcome {
 }
 
 /**
- * The settings of layer groups a style records, as a part of the import result: their styles (zoom
- * ranges and source roles) and the groups drawn over the chart. Nothing of what it records none of.
+ * The settings of layer groups a style records, as a part of the import result: their styles (what the
+ * Layers panel sets per group and per layer: zoom ranges, fades, colours, source roles and so on) and the groups drawn over the chart. Nothing of what it records none of.
  */
 function layerSettingsOf(
 	style: StyleSpecification
