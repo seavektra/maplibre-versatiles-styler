@@ -91,6 +91,8 @@ test('records the options in the exported style, so it can be imported back exac
 	await selectStyle(page, 'toner');
 
 	const panel = await openExport(page);
+	// The dialog opens on the SeaVektra app's style, which leaves the styler's records out.
+	await panel.getByRole('radio', { name: 'MapLibre' }).click();
 	const [download] = await Promise.all([
 		page.waitForEvent('download'),
 		panel.getByRole('button', { name: 'Download' }).click(),

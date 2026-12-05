@@ -112,16 +112,7 @@
 			{disabled}
 			onchange={handleChange}
 		/>
-		<span class:stepper style:display={stepper ? undefined : 'contents'}>
-			{#if stepper}
-				<button
-					type="button"
-					class="step-button"
-					aria-label="{label} down"
-					disabled={disabled || shown <= min}
-					onclick={() => stepBy(-1)}>‹</button
-				>
-			{/if}
+		{#snippet editable()}
 			<EditableValue
 				{label}
 				{disabled}
@@ -129,7 +120,18 @@
 				editText={value === undefined ? '' : sliderLabel(value, options, '')}
 				oncommit={handleTyped}
 			/>
-			{#if stepper}
+		{/snippet}
+		<!-- Only the stepper wraps the value: a wrapper with display: contents has no box of its own. -->
+		{#if stepper}
+			<span class="stepper">
+				<button
+					type="button"
+					class="step-button"
+					aria-label="{label} down"
+					disabled={disabled || shown <= min}
+					onclick={() => stepBy(-1)}>‹</button
+				>
+				{@render editable()}
 				<button
 					type="button"
 					class="step-button"
@@ -137,7 +139,9 @@
 					disabled={disabled || shown >= max}
 					onclick={() => stepBy(1)}>›</button
 				>
-			{/if}
-		</span>
+			</span>
+		{:else}
+			{@render editable()}
+		{/if}
 	{/snippet}
 </InputRow>

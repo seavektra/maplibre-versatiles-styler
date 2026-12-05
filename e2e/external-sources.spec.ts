@@ -460,6 +460,8 @@ test.describe('the tile sources travel with the style', () => {
 
 		await page.getByRole('button', { name: 'Export' }).click();
 		const exportDialog = page.getByRole('dialog', { name: 'Export style' });
+		// The dialog opens on the SeaVektra app's style, which leaves the styler's records out.
+		await exportDialog.getByRole('radio', { name: 'MapLibre' }).click();
 		const [download] = await Promise.all([
 			page.waitForEvent('download'),
 			exportDialog.getByRole('button', { name: 'Download' }).click(),
@@ -499,6 +501,8 @@ test.describe('the tile sources travel with the style', () => {
 
 		await page.getByRole('button', { name: 'Export' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Export style' });
+		// What a MapLibre page needs: the SeaVektra app reads its archives itself.
+		await dialog.getByRole('radio', { name: 'MapLibre' }).click();
 		await expect(dialog).toContainText('register the pmtiles protocol');
 		await dialog.getByRole('tab', { name: 'Code' }).click();
 		await expect(dialog).toContainText("maplibregl.addProtocol('pmtiles', new Protocol().tile);");
