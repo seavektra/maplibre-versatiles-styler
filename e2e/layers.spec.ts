@@ -177,8 +177,9 @@ test.describe('layers', () => {
 				.locator('.entry', { has: page.locator('label:text-is("Min zoom")') })
 				.first();
 		const value = minZoom().locator('button.value');
+		// The theme's zooms come once the tiles' TileJSON is in: until then the field says "no limit".
+		await expect(value).toHaveText(/^\d+$/);
 		const placeholder = (await value.textContent())!.trim();
-		expect(placeholder).toMatch(/^\d+$/);
 		await expect(minZoom()).not.toHaveClass(/modified/);
 
 		await value.click();
