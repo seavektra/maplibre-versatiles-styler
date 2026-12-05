@@ -79,6 +79,16 @@ describe('scaleZoomCurve', () => {
 		expect(scaleZoomCurve(['get', 'w'], 2)).toEqual(['*', 2, ['get', 'w']]);
 		expect(scaleZoomCurve(undefined, 2)).toBeUndefined();
 	});
+
+	it('leaves a string, a curve with a string output, and a nested zoom curve as they are', () => {
+		expect(scaleZoomCurve('#fff', 2)).toBe('#fff');
+		const colours = ['step', ['zoom'], '#fff', 8, '#ff0'];
+		expect(scaleZoomCurve(colours, 2)).toEqual(colours);
+		const nested = ['case', ['has', 'w'], linear(6, 0, 10, 2), 1];
+		expect(scaleZoomCurve(nested, 2)).toEqual(nested);
+		const nestedOutput = linear(6, ['case', ['has', 'w'], linear(6, 0, 10, 2), 1], 10, 2);
+		expect(scaleZoomCurve(nestedOutput, 2)).toEqual(nestedOutput);
+	});
 });
 
 describe('propertySpec', () => {

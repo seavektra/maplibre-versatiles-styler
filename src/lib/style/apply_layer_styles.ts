@@ -5,16 +5,20 @@ import {
 	isEmptyLayerStyles,
 	resolveLayerStyle,
 	type FadeSpec,
+	type LayerStyle,
 	type LayerStyles,
 } from './layer_styles';
-import { propertySpec, shiftZoomCurve } from './zoom_curves';
+import { propertySpec, scaleZoomCurve, shiftZoomCurve } from './zoom_curves';
 
 /**
  * The style with the Layers panel's styles applied to its layers: each layer's zoom range, its zoom
  * curves moved with its min zoom, and its fade-in and fade-out. It runs before `splitByZoom`, so that
  * the online, fallback and overlap copies of a layer inherit the result, and a layer fades in only
- * where it first appears. `unfaded` lists the layers with a fade set that could not be faded, as their
- * opacity depends on feature data; they are left as they are.
+ * where it first appears. A layer's own colour, opacity, line width, dash pattern and hiding come last,
+ * after the fades. A hidden layer stays in the style with `visibility: "none"`, which every copy
+ * `splitByZoom` makes keeps, so that the Layers panel still lists it. `unfaded` lists the layers with
+ * a fade set that could not be faded, as their opacity depends on feature data; they are left as
+ * they are.
  */
 export function applyLayerStyles(
 	style: StyleSpecification,
@@ -23,11 +27,12 @@ export function applyLayerStyles(
 ): { style: StyleSpecification; unfaded: string[] } {
 	if (isEmptyLayerStyles(styles)) return { style, unfaded: [] };
 	const unfaded: string[] = [];
-	const layers = style.layers.map((layer) => {
+	const layers: LayerSpecification[] = [];
+	for (const layer of style.layers) {
 		const result = applyToLayer(layer, styles, groups);
 		if (!result.faded) unfaded.push(layer.id);
-		return result.layer;
-	});
+		layers.push(styles.layers[layer.id]?.hidden ? hide(result.layer) : result.layer);
+	}
 	return { style: { ...style, layers }, unfaded };
 }
 
@@ -54,7 +59,57 @@ function applyToLayer(
 	if (style.maxzoom !== undefined && layer.maxzoom !== undefined) {
 		result = moveFadeOuts(result, layer.maxzoom, style.maxzoom);
 	}
-	return applyFades(result, style.fadeIn, style.fadeOut);
+	const faded = applyFades(result, style.fadeIn, style.fadeOut);
+	// Paint is the layer's own: a group has none, so only an entry for the layer itself counts.
+	const own = styles.layers[layer.id];
+	return own ? { ...faded, layer: applyPaint(faded.layer, own) } : faded;
+}
+
+/** The paint property that sets the colour of each layer type that has one. */
+const COLOR_PROPERTY: Record<string, string> = {
+	fill: 'fill-color',
+	line: 'line-color',
+	circle: 'circle-color',
+	'fill-extrusion': 'fill-extrusion-color',
+	symbol: 'text-color',
+};
+
+/**
+ * The layer with its own colour, opacity factor, line width scale and dash pattern applied: the colour
+ * as a constant, the opacities multiplied (an unset one counts as 1), the line width multiplied (an
+ * unset one counts as 1), the dash pattern set or, for a solid line, removed. A type without the
+ * property is left as it is.
+ */
+function applyPaint(layer: LayerSpecification, own: LayerStyle): LayerSpecification {
+	const sets = [own.color, own.opacity, own.widthScale, own.dash];
+	if (sets.every((value) => value === undefined)) return layer;
+	const paint: Record<string, unknown> = {
+		...(layer.paint as Record<string, unknown> | undefined),
+	};
+	const colorProperty = COLOR_PROPERTY[layer.type];
+	if (own.color !== undefined && colorProperty) paint[colorProperty] = own.color;
+	if (own.opacity !== undefined) {
+		for (const property of opacityProperties(layer.type)) {
+			paint[property] = scaleZoomCurve(
+				paint[property] ?? 1,
+				own.opacity,
+				propertySpec(layer.type, 'paint', property)
+			);
+		}
+	}
+	if (layer.type === 'line') {
+		if (own.widthScale !== undefined) {
+			paint['line-width'] = scaleZoomCurve(
+				paint['line-width'] ?? 1,
+				own.widthScale,
+				propertySpec('line', 'paint', 'line-width')
+			);
+		}
+		if (own.dash === false) delete paint['line-dasharray'];
+		else if (own.dash !== undefined) paint['line-dasharray'] = own.dash;
+	}
+	if (!layer.paint && Object.keys(paint).length === 0) return layer;
+	return { ...layer, paint } as LayerSpecification;
 }
 
 /**
@@ -218,4 +273,10 @@ function moveEnds(value: unknown, startDelta: number, endDelta: number): unknown
 	const middle = stops.slice(leadEnd + 1, fall).filter(([z]) => z > after && z < before);
 	const moved = [...lead, ...middle, ...tail.filter(([z]) => z > after)];
 	return [...(value as unknown[]).slice(0, 3), ...moved.flat()];
+}
+
+/** The layer with `visibility: "none"`: MapLibre neither draws it nor loads tiles for it. */
+function hide(layer: LayerSpecification): LayerSpecification {
+	const layout = { ...(layer as { layout?: Record<string, unknown> }).layout, visibility: 'none' };
+	return { ...layer, layout } as LayerSpecification;
 }

@@ -1,4 +1,5 @@
 import type { LayerGroupMap } from '@versatiles/style';
+import { Color } from '@maplibre/maplibre-gl-style-spec';
 import { parseDashPattern } from '../options/layers';
 import { parseLayerRoles, type LayerRoles, type SourceRole } from './roles';
 import { MAX_ZOOM, MIN_ZOOM, type LayerZooms } from './zooms';
@@ -109,7 +110,8 @@ function parseLayerStyle(value: unknown): LayerStyle | undefined {
 	if (!isRecord(value)) return undefined;
 	const style: LayerStyle = parseGroupStyle(value) ?? {};
 	if (typeof value.hidden === 'boolean') style.hidden = value.hidden;
-	if (typeof value.color === 'string' && value.color !== '') style.color = value.color;
+	// A colour MapLibre cannot read would make it reject the whole style.
+	if (typeof value.color === 'string' && Color.parse(value.color)) style.color = value.color;
 	if (isNumber(value.opacity)) style.opacity = Math.min(1, Math.max(0, value.opacity));
 	if (
 		isNumber(value.widthScale) &&

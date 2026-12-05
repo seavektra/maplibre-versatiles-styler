@@ -462,3 +462,108 @@ describe('applyLayerStyles fades', () => {
 		]);
 	});
 });
+
+describe('applyLayerStyles paint', () => {
+	const base = (layers: Record<string, unknown>[]): StyleSpecification => ({
+		...style,
+		layers: layers.map((l) => ({
+			source: 'osm',
+			'source-layer': 'x',
+			...l,
+		})) as LayerSpecification[],
+	});
+	const apply = (s: StyleSpecification, id: string, layer: LayerStyles['layers'][string]) =>
+		applyLayerStyles(s, { groups: {}, layers: { [id]: layer } }, groups).style;
+	const fill = (paint?: Record<string, unknown>) =>
+		base([{ id: 'land-forest', type: 'fill', ...(paint ? { paint } : {}) }]);
+	const line = (paint?: Record<string, unknown>) =>
+		base([{ id: 'street-trunk', type: 'line', ...(paint ? { paint } : {}) }]);
+
+	it('sets the colour as a constant on the type’s colour property', () => {
+		const result = apply(fill({ 'fill-color': linear(5, '#000', 8, '#fff') }), 'land-forest', {
+			color: '#123456',
+		});
+		expect(paintOf(result, 'land-forest')['fill-color']).toBe('#123456');
+		const label = base([{ id: 'label', type: 'symbol', paint: { 'text-color': '#000' } }]);
+		expect(paintOf(apply(label, 'label', { color: '#f00' }), 'label')['text-color']).toBe('#f00');
+	});
+
+	it('skips a colour on a type without a colour property', () => {
+		const raster = base([{ id: 'sat', type: 'raster' }]);
+		expect(apply(raster, 'sat', { color: '#f00' }).layers[0]).toEqual(raster.layers[0]);
+		const bg = base([{ id: 'background', type: 'background' }]);
+		expect(apply(bg, 'background', { color: '#f00' }).layers[0]).toEqual(bg.layers[0]);
+	});
+
+	it('scales every opacity by the factor, an unset one as 1, and the fade’s peak with it', () => {
+		const label = base([{ id: 'label', type: 'symbol', paint: { 'text-opacity': 0.5 } }]);
+		const result = apply(label, 'label', { opacity: 0.5 });
+		expect(paintOf(result, 'label')).toEqual({ 'text-opacity': 0.25, 'icon-opacity': 0.5 });
+		const faded = applyLayerStyles(
+			base([{ id: 'land-forest', type: 'fill', minzoom: 5, paint: { 'fill-opacity': 0.8 } }]),
+			{ groups: {}, layers: { 'land-forest': { fadeIn: { zooms: 2 }, opacity: 0.5 } } },
+			groups
+		).style;
+		expect(paintOf(faded, 'land-forest')['fill-opacity']).toEqual(linear(5, 0, 7, 0.4));
+	});
+
+	it('scales a data-driven opacity, and leaves a nested zoom curve alone', () => {
+		const data = apply(fill({ 'fill-opacity': ['get', 'o'] }), 'land-forest', { opacity: 0.5 });
+		expect(paintOf(data, 'land-forest')['fill-opacity']).toEqual(['*', 0.5, ['get', 'o']]);
+		const nested = ['case', ['has', 'o'], linear(5, 0, 8, 1), 1];
+		const kept = apply(fill({ 'fill-opacity': nested }), 'land-forest', { opacity: 0.5 });
+		expect(paintOf(kept, 'land-forest')['fill-opacity']).toEqual(nested);
+	});
+
+	it('scales the line width of a line, unset as 1, and ignores other types', () => {
+		const set = apply(line({ 'line-width': linear(6, 0, 10, 2) }), 'street-trunk', {
+			widthScale: 2,
+		});
+		expect(paintOf(set, 'street-trunk')['line-width']).toEqual(linear(6, 0, 10, 4));
+		const unset = apply(line(), 'street-trunk', { widthScale: 2 });
+		expect(paintOf(unset, 'street-trunk')['line-width']).toBe(2);
+		expect(apply(fill(), 'land-forest', { widthScale: 2 }).layers[0]).toEqual(fill().layers[0]);
+	});
+
+	it('sets a dash pattern, and removes it for a solid line', () => {
+		const dashed = apply(line({ 'line-dasharray': [1, 1] }), 'street-trunk', { dash: [4, 2] });
+		expect(paintOf(dashed, 'street-trunk')['line-dasharray']).toEqual([4, 2]);
+		const solid = apply(line({ 'line-dasharray': [1, 1] }), 'street-trunk', { dash: false });
+		expect(paintOf(solid, 'street-trunk')).not.toHaveProperty('line-dasharray');
+		expect(apply(fill(), 'land-forest', { dash: [4, 2] }).layers[0]).toEqual(fill().layers[0]);
+	});
+
+	it('ignores paint set on a group', () => {
+		const result = applyLayerStyles(
+			fill({ 'fill-color': '#000' }),
+			{ groups: { land: { minzoom: 6 } }, layers: {} },
+			groups
+		).style;
+		expect(paintOf(result, 'land-forest')['fill-color']).toBe('#000');
+	});
+
+	it('hides a hidden layer, and every copy splitByZoom makes of a switch layer', () => {
+		const online = {
+			tilejson: '3.0.0',
+			tiles: ['https://tiles.example.org/{z}/{x}/{y}'],
+			vector_layers: [],
+			minzoom: 0,
+			maxzoom: 14,
+		} as unknown as TileJSONSpecification;
+		const styles: LayerStyles = {
+			groups: {},
+			layers: { 'land-forest': { hidden: true, role: 'switch' } },
+		};
+		const { style: applied } = applyLayerStyles(
+			{ ...style, layers: [...style.layers] },
+			styles,
+			groups
+		);
+		const own = applied.layers.find((l) => l.id === 'land-forest');
+		expect(own?.layout?.visibility).toBe('none');
+		const split = splitByZoom(applied, online, 9, rolesByLayer(styles, groups));
+		const copies = split.layers.filter((l) => l.id.startsWith('land-forest'));
+		expect(copies.length).toBeGreaterThan(1);
+		for (const copy of copies) expect(copy.layout?.visibility).toBe('none');
+	});
+});

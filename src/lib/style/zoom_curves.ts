@@ -138,10 +138,12 @@ export function shiftZoomCurve(
 }
 
 /**
- * The value with every output multiplied by `factor`: a number is multiplied, and an output that is an
- * expression becomes `["*", factor, output]`. In a top-level zoom curve each stop's output (and a
- * step's base) is scaled, as `["zoom"]` may not go inside a `*`. A legacy `{ stops }` function is
- * converted first, when the property's `spec` is given; `undefined` stays `undefined`.
+ * The number-valued property value with every output multiplied by `factor`: a number is multiplied,
+ * and an output that is an expression becomes `["*", factor, output]`. In a top-level zoom curve each
+ * stop's output (and a step's base) is scaled, as `["zoom"]` may not go inside a `*`. A legacy
+ * `{ stops }` function is converted first, when the property's `spec` is given. A value that cannot be
+ * scaled comes back as it is: `undefined`, a string (a colour), an expression with `["zoom"]` anywhere
+ * but at the top of a curve, or a curve with a string output.
  */
 export function scaleZoomCurve(
 	value: unknown,
@@ -151,15 +153,24 @@ export function scaleZoomCurve(
 	if (value === undefined || value === null) return value;
 	const expression = expressionOf(value, spec);
 	const scale = (output: unknown) => (isNumber(output) ? output * factor : ['*', factor, output]);
+	if (isNumber(expression)) return scale(expression);
+	if (!Array.isArray(expression)) return value;
 	const start = curveStart(expression);
-	if (start === undefined) {
-		return Array.isArray(expression) || isNumber(expression) ? scale(expression) : value;
-	}
+	if (start === undefined) return usesZoom(expression) ? value : scale(expression);
 	const items = expression as unknown[];
-	return items.map((v, i) => {
-		const isOutputAt = (i >= start && (i - start) % 2 === 1) || (items[0] === 'step' && i === 2);
-		return isOutputAt ? scale(v) : v;
-	});
+	const isOutputAt = (i: number) =>
+		(i >= start && (i - start) % 2 === 1) || (items[0] === 'step' && i === 2);
+	const outputs = items.filter((_, i) => isOutputAt(i));
+	if (outputs.some((output) => typeof output === 'string' || usesZoom(output))) return value;
+	return items.map((v, i) => (isOutputAt(i) ? scale(v) : v));
+}
+
+/** Whether `["zoom"]` occurs anywhere in an expression. */
+function usesZoom(value: unknown): boolean {
+	return (
+		Array.isArray(value) &&
+		((value.length === 1 && value[0] === 'zoom') || value.some((item) => usesZoom(item)))
+	);
 }
 
 /** The value as an expression: a legacy function converted with `spec`, anything else as it is. */
