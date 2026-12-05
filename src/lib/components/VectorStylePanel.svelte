@@ -2,7 +2,7 @@
 	import type { FontFaceInfo, LayerGroupMap, TextGroupMap } from '@versatiles/style';
 	import { configChangeCount, type VectorState } from '../style/config';
 	import type { LayerZooms, ZoomSpan } from '../style/zooms';
-	import type { LayerRoles } from '../style/roles';
+	import { emptyLayerStyles, type LayerStyles } from '../style/layer_styles';
 	import type { RoleStatus } from '../style/role_status';
 	import { DEFAULT_OVER_CHART, overChartChanges } from '../style/chart_anchor';
 	import type { ColorRelief } from '../style/color_relief';
@@ -31,11 +31,10 @@
 		hasLandcover,
 		fontFaces,
 		languages,
-		zooms = $bindable(),
+		styles = $bindable(),
 		zoomDefaults,
 		tileZooms = {},
 		styleLayers,
-		roles = $bindable(),
 		rolesShown = false,
 		roleState,
 		overChart = $bindable(),
@@ -61,15 +60,13 @@
 		hasLandcover: boolean;
 		fontFaces: Promise<FontFaceInfo[] | undefined>;
 		languages: Record<string, string>;
-		/** The zoom ranges set for layer groups, and the ones the style has as built. */
-		zooms: LayerZooms;
+		/** The styles set for layer groups and layers, and the zoom ranges the groups have as built. */
+		styles: LayerStyles;
 		zoomDefaults: LayerZooms;
 		/** The zooms each tile layer is in the tiles at, by its name. */
 		tileZooms?: Record<string, ZoomSpan>;
 		/** The layers of the style on the map. */
 		styleLayers?: StyleSpecification['layers'];
-		/** The source roles set for layer groups. */
-		roles: LayerRoles;
 		/** Whether the groups offer their source role: only while the map draws online tiles above. */
 		rolesShown?: boolean;
 		/** What the source roles of the style on the map come to. */
@@ -110,11 +107,16 @@
 		options.layers = structuredClone(defaults.layers);
 		options.features.buildings = defaults.features.buildings;
 		options.features.landcover = defaults.features.landcover;
-		for (const path of Object.keys(zooms)) delete zooms[path];
-		for (const path of Object.keys(roles)) delete roles[path];
+		styles = emptyLayerStyles();
 		overChart = [...DEFAULT_OVER_CHART];
 		layerPaint = {};
 	}
+	/** The groups with anything set (a source role only where roles show) and the layers with a style. */
+	let styleChanges = $derived(
+		Object.values(styles.groups).filter((group) =>
+			rolesShown ? Object.keys(group).length > 0 : Object.keys(group).some((key) => key !== 'role')
+		).length + Object.keys(styles.layers).length
+	);
 	function resetElevation() {
 		options.features.terrain = defaults.features.terrain;
 		options.features.hillshade = defaults.features.hillshade;
@@ -134,8 +136,7 @@
 	description="Show, hide or fade groups of map features."
 	onReset={resetLayers}
 	changes={changes('layers', 'features.buildings', 'features.landcover') +
-		Object.keys(zooms).length +
-		(rolesShown ? Object.keys(roles).length : 0) +
+		styleChanges +
 		overChartChanges(overChart) +
 		newGroupChanges +
 		Object.keys(layerPaint).length}
@@ -171,11 +172,10 @@
 		bind:layers={options.layers}
 		defaults={defaults.layers}
 		{layerGroups}
-		bind:zooms
+		bind:styles
 		{zoomDefaults}
 		{tileZooms}
 		{styleLayers}
-		bind:roles
 		{rolesShown}
 		{roleState}
 		bind:overChart

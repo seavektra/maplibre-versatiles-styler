@@ -18,12 +18,11 @@ import {
 import type { NewGroupValue } from './basemap';
 import { splitByZoom } from './online';
 import { roleStatus, type RoleStatus } from './role_status';
-import { METADATA_ROLES_KEY, rolesByLayer, type LayerRoles } from './roles';
+import { rolesByLayer } from './roles';
 import { applyLayerStyles } from './apply_layer_styles';
-import type { LayerStyles } from './layer_styles';
+import { isEmptyLayerStyles, METADATA_LAYER_STYLES_KEY, type LayerStyles } from './layer_styles';
 import type { ChosenSources, VectorSchema } from './sources';
 import { METADATA_HILLSHADE_KEY, isEmptyRamp, withHillshadeRamp, type ZoomRamp } from './zoom_ramp';
-import { METADATA_ZOOMS_KEY, type LayerZooms } from './zooms';
 
 /**
  * How a vector style is built from the styler's settings: the library's style, the layer mapping, the
@@ -141,16 +140,14 @@ export function vectorExportStyle(
 		record.schema,
 		record.sources
 	);
-	// The ranges and roles are in the layers already, and the over-chart groups in the chart anchor's
+	// The layer styles are in the layers already, and the over-chart groups in the chart anchor's
 	// record; the records let Import restore the fields that set them.
 	const { layerStyles, colorRelief: relief, hillshadeZooms: shade } = record.settings;
-	const { zooms, roles } = groupZoomsAndRoles(layerStyles);
 	const recorded = {
 		...exported,
 		metadata: {
 			...(exported.metadata as object),
-			...(Object.keys(zooms).length > 0 ? { [METADATA_ZOOMS_KEY]: zooms } : {}),
-			...(Object.keys(roles).length > 0 ? { [METADATA_ROLES_KEY]: roles } : {}),
+			...(isEmptyLayerStyles(layerStyles) ? {} : { [METADATA_LAYER_STYLES_KEY]: layerStyles }),
 			...(relief ? { [METADATA_RELIEF_KEY]: relief } : {}),
 			...(isEmptyRamp(shade) ? {} : { [METADATA_HILLSHADE_KEY]: shade }),
 		},
@@ -163,23 +160,4 @@ export function vectorExportStyle(
 		paint: record.settings.layerPaint,
 		newGroups: record.basemap.newGroups,
 	});
-}
-
-/**
- * The zoom ranges and roles of the groups in the layer styles, as exports record them until they
- * record the layer styles themselves.
- */
-function groupZoomsAndRoles(styles: LayerStyles): { zooms: LayerZooms; roles: LayerRoles } {
-	const zooms: LayerZooms = {};
-	const roles: LayerRoles = {};
-	for (const [path, style] of Object.entries(styles.groups)) {
-		if (style.minzoom !== undefined || style.maxzoom !== undefined) {
-			zooms[path] = {
-				...(style.minzoom !== undefined ? { min: style.minzoom } : {}),
-				...(style.maxzoom !== undefined ? { max: style.maxzoom } : {}),
-			};
-		}
-		if (style.role !== undefined && style.role !== 'auto') roles[path] = style.role;
-	}
-	return { zooms, roles };
 }

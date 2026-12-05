@@ -45,13 +45,15 @@ export interface SourcesHash {
 }
 
 /**
- * The settings of layer groups the hash carries, each as one encoded parameter: their zoom ranges,
- * their source roles and the groups drawn over the chart. `relief` is the colour by height and `shade`
+ * The settings of layer groups the hash carries, each as one encoded parameter: their styles (zoom
+ * ranges and source roles; `zooms` and `roles` are the older form of these, which are read and no
+ * longer written) and the groups drawn over the chart. `relief` is the colour by height and `shade`
  * the hillshade's zooms, which the styler adds to the style the same way. `paint` is the paint of the
  * new style layers of a basemap's layer mapping, and `groups` the settings of its new groups, which
  * the library options have no place for.
  */
 export const LAYER_PARAMS = [
+	'styles',
 	'zooms',
 	'roles',
 	'chart',
@@ -298,6 +300,11 @@ export class HashManager {
 			sources: sources ?? undefined,
 			layers: { ...layers },
 		};
+	}
+
+	/** The layer group settings the hash holds now: a copy. */
+	get layerParams(): LayerParams {
+		return { ...this.currentLayers };
 	}
 
 	/** A setting of layer groups changed; `null` for none. */

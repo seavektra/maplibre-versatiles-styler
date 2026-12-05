@@ -21,7 +21,6 @@ import {
 	vectorStateFromConfig,
 } from '../style/config';
 import { parseLayerMapping } from '../style/layer_mapping';
-import { migrateLayerStyles } from '../style/layer_styles';
 import { buildStylerVectorStyle, vectorExportStyle } from '../style/pipeline';
 import { APP_ELEVATION_URL, APP_SOURCE_URL, appStyle } from '../transfer/app_style';
 import {
@@ -37,9 +36,8 @@ import {
 	newGroupsFromParam,
 	paintFromParam,
 	reliefFromParam,
-	rolesFromParam,
 	shadeFromParam,
-	zoomsFromParam,
+	stylesFromParam,
 } from '../transfer/layer_params';
 import {
 	archiveSources,
@@ -179,10 +177,7 @@ function stylerAppStyle(
 	};
 	// applyLayerParam() of each layer parameter.
 	const settings = {
-		layerStyles: migrateLayerStyles(
-			zoomsFromParam(params.get('zooms')),
-			rolesFromParam(params.get('roles'))
-		),
+		layerStyles: stylesFromParam(params.get('styles'), params.get('zooms'), params.get('roles')),
 		overChart: chartFromParam(params.get('chart')),
 		colorRelief: reliefFromParam(params.get('relief')),
 		hillshadeZooms: shadeFromParam(params.get('shade')),
@@ -282,6 +277,18 @@ describe('reading a saved state', () => {
 		expect(read.newGroups).toEqual({ 'boundaries.maritime': 0.5 });
 	});
 
+	it('reads a state with styles, and prefers them to the older zooms and roles', () => {
+		const styles = { groups: { land: { minzoom: 6, role: 'online' } }, layers: {} };
+		const read = readBasemapState(
+			savedState({ styles, zooms: { water: { min: 3 } }, roles: { water: 'online' } })
+		);
+		expect(read.settings.layerStyles).toEqual(styles);
+		const old = readBasemapState(
+			savedState({ zooms: { land: { min: 6 } }, roles: { land: 'online' } })
+		);
+		expect(old.settings.layerStyles).toEqual(styles);
+	});
+
 	it('takes the defaults from nothing, and refuses a satellite style', () => {
 		const read = readBasemapState(undefined);
 		expect(read.styleKey).toBe(DEFAULT_STYLE_KEY);
@@ -367,6 +374,7 @@ describe('the published style', () => {
 			'seavektra:newGroups',
 			'seavektra:layerZooms',
 			'seavektra:layerRoles',
+			'seavektra:layerStyles',
 		])
 			expect(metadata).not.toHaveProperty(key);
 		expect(metadata).toHaveProperty('seavektra:chart');

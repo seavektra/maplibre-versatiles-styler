@@ -1,6 +1,7 @@
 import type { StyleSpecification } from 'maplibre-gl';
 import { baseMapSourceId, onlineSplit } from '../style/online';
 import { METADATA_SOURCES_KEY } from '../style/config';
+import { METADATA_LAYER_STYLES_KEY } from '../style/layer_styles';
 import { METADATA_ZOOMS_KEY } from '../style/zooms';
 import { METADATA_ROLES_KEY } from '../style/roles';
 import { METADATA_RELIEF_KEY } from '../style/color_relief';
@@ -38,6 +39,7 @@ const APP_FONTS = {
 const IMPORT_RECORDS: readonly string[] = [
 	'versatiles:options',
 	METADATA_SOURCES_KEY,
+	METADATA_LAYER_STYLES_KEY,
 	METADATA_ZOOMS_KEY,
 	METADATA_ROLES_KEY,
 	METADATA_RELIEF_KEY,

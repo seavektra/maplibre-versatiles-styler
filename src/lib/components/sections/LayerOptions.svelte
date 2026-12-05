@@ -31,7 +31,8 @@
 		type ZoomSpan,
 	} from '../../style/zooms';
 	import type { StyleSpecification } from 'maplibre-gl';
-	import type { LayerRoles, SourceRole } from '../../style/roles';
+	import type { SourceRole } from '../../style/roles';
+	import { resolveGroupStyle, type LayerStyles } from '../../style/layer_styles';
 	import { groupWarnings, type RoleStatus } from '../../style/role_status';
 	import { offlineLayerId } from '../../style/online';
 	import { belowChartAnchor, DEFAULT_OVER_CHART } from '../../style/chart_anchor';
@@ -54,11 +55,10 @@
 		layers = $bindable(),
 		defaults,
 		layerGroups,
-		zooms = $bindable(),
+		styles = $bindable(),
 		zoomDefaults = {},
 		tileZooms = {},
 		styleLayers,
-		roles = $bindable(),
 		rolesShown = false,
 		roleState,
 		overChart = $bindable(),
@@ -71,16 +71,14 @@
 		defaults: ResolvedLayerGroups;
 		/** `osm.layerGroups` / `satellite.layerGroups`: which groups exist. */
 		layerGroups: LayerGroupMap;
-		/** The zoom ranges set for groups, by path; left out, the groups have no zoom fields. */
-		zooms?: LayerZooms;
+		/** The styles set for groups, by path; left out, the groups have no zoom or source fields. */
+		styles?: LayerStyles;
 		/** The zoom range each group has in the style as built, by path. */
 		zoomDefaults?: LayerZooms;
 		/** The zooms each tile layer is in the tiles at, by its name. */
 		tileZooms?: Record<string, ZoomSpan>;
 		/** The layers of the style on the map, for what each group's ⓘ lists. */
 		styleLayers?: StyleSpecification['layers'];
-		/** The source roles set for groups, by path; left out, the groups have no role select. */
-		roles?: LayerRoles;
 		/** Whether the groups show their source role: only while the map draws online tiles above. */
 		rolesShown?: boolean;
 		/** What the source roles of the style on the map come to: each layer's role, the warnings. */
@@ -108,8 +106,9 @@
 
 	/** Back to the style's own zooms, Auto and the default over-chart groups, for a group and those under it. */
 	function resetGroupSettings(id: string) {
-		if (zooms) for (const path of Object.keys(zooms)) if (under(path, id)) delete zooms[path];
-		if (roles) for (const path of Object.keys(roles)) if (under(path, id)) delete roles[path];
+		if (styles)
+			for (const path of Object.keys(styles.groups))
+				if (under(path, id)) delete styles.groups[path];
 		if (layerPaint) for (const layer of newLayersOf(id)) delete layerPaint[layer.id];
 		if (overChart)
 			overChart = [
@@ -177,19 +176,22 @@
 
 	/** The zoom a group gets from the nearest of its parents that has one set, if any. */
 	function inheritedZoom(id: string, bound: 'min' | 'max'): number | undefined {
-		const path = id.split('.');
-		for (let length = path.length - 1; length > 0; length--) {
-			const zoom = zooms?.[path.slice(0, length).join('.')]?.[bound];
-			if (zoom !== undefined) return zoom;
-		}
-		return undefined;
+		if (!styles) return undefined;
+		const parent = id.split('.').slice(0, -1).join('.');
+		if (parent === '') return undefined;
+		const { style } = resolveGroupStyle(styles, parent);
+		return bound === 'min' ? style.minzoom : style.maxzoom;
 	}
 </script>
 
-<!-- The zooms a group is drawn at: from Min zoom, hidden from Max zoom on. Empty is a parent's, or else the style's own. -->
+<!--
+	The zooms a group is drawn at: from Min zoom, hidden from Max zoom on. Empty shows the zoom the group
+	has without one set, a parent's or else the style's own, as its placeholder.
+-->
 {#snippet zoomRange(id: string)}
-	{#if zooms}
+	{#if styles}
 		{#each ['min', 'max'] as const as bound (bound)}
+			{@const key = bound === 'min' ? 'minzoom' : 'maxzoom'}
 			{@const usual = inheritedZoom(id, bound) ?? zoomDefaults[id]?.[bound]}
 			<InputNumber
 				label={bound === 'min' ? 'Min zoom' : 'Max zoom'}
@@ -199,23 +201,25 @@
 				{disabled}
 				placeholder={usual === undefined ? 'no limit' : String(usual)}
 				bind:value={
-					() => zooms?.[id]?.[bound] ?? usual,
+					() => styles?.groups[id]?.[key],
 					(zoom) => {
-						if (!zooms) return;
-						const range = { ...zooms[id] };
-						if (zoom === undefined || zoom === usual) delete range[bound];
-						else range[bound] = zoom;
-						if (range.min === undefined && range.max === undefined) delete zooms[id];
-						else zooms[id] = range;
+						if (!styles) return;
+						// A typed zoom is kept even when it is the one the group would inherit; only Reset
+						// removes it.
+						const group = { ...styles.groups[id] };
+						if (zoom === undefined) delete group[key];
+						else group[key] = zoom;
+						if (Object.keys(group).length === 0) delete styles.groups[id];
+						else styles.groups[id] = group;
 					}
 				}
-				defaultValue={usual}
-				modified={zooms[id]?.[bound] !== undefined}
+				defaultValue={undefined}
+				modified={styles.groups[id]?.[key] !== undefined}
 				min={MIN_ZOOM}
 				max={MAX_ZOOM}
 				step={1}
 				stepper
-				stepFrom={bound === 'max' ? MAX_ZOOM : MIN_ZOOM}
+				stepFrom={usual ?? (bound === 'max' ? MAX_ZOOM : MIN_ZOOM)}
 			/>
 		{/each}
 	{/if}
@@ -226,18 +230,22 @@
 	chart, and what its role leads to.
 -->
 {#snippet sourceRole(id: string)}
-	{#if roles && rolesShown}
+	{#if styles && rolesShown}
 		<InputSelect
 			label="Source"
 			hint="Where this group is drawn from. Auto: the offline file for layers that start below the switch zoom, the online tiles for those that start at it or later. Switch: both, the online tiles fading in at the switch zoom. A sub-group on Auto follows its parent."
 			{disabled}
 			options={ROLE_OPTIONS}
 			bind:value={
-				() => roles?.[id] ?? 'auto',
+				() => styles?.groups[id]?.role ?? 'auto',
 				(role) => {
-					if (!roles) return;
-					if (role === undefined || role === 'auto') delete roles[id];
-					else roles[id] = role as SourceRole;
+					if (!styles) return;
+					const group = { ...styles.groups[id] };
+					// Auto is never stored: it is what a group has when nothing is set.
+					if (role === undefined || role === 'auto') delete group.role;
+					else group.role = role as SourceRole;
+					if (Object.keys(group).length === 0) delete styles.groups[id];
+					else styles.groups[id] = group;
 				}
 			}
 			defaultValue="auto"
@@ -538,7 +546,7 @@
 	{#each list as node (node.key)}
 		{@const id = node.path.join('.')}
 		{@const hasChildren = node.children.length > 0}
-		{@const expandable = hasChildren || node.line || zooms !== undefined}
+		{@const expandable = hasChildren || node.line || styles !== undefined}
 		{#snippet info()}{@render groupInfo(id)}{/snippet}
 		<InputVisibility
 			label={node.label}

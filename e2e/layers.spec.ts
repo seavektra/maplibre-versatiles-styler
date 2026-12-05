@@ -142,6 +142,39 @@ test.describe('layers', () => {
 			.toEqual({ layers: { boundaries: { country: 0.5, disputed: 0.5 } } });
 	});
 
+	test('a min zoom equal to the group’s placeholder is kept and survives a reload', async ({
+		page,
+	}) => {
+		const layers = section(page, 'Layers');
+		await layers.locator('summary').click();
+		await row(layers, 'Boundaries').locator('button.expander').click();
+		// The group's own fields come right after its row, in the group body that follows it.
+		const minZoom = () =>
+			row(section(page, 'Layers'), 'Boundaries')
+				.locator('xpath=following-sibling::div[contains(@class, "group-body")][1]')
+				.locator('.entry', { has: page.locator('label:text-is("Min zoom")') })
+				.first();
+		const value = minZoom().locator('button.value');
+		const placeholder = (await value.textContent())!.trim();
+		expect(placeholder).toMatch(/^\d+$/);
+		await expect(minZoom()).not.toHaveClass(/modified/);
+
+		await value.click();
+		await minZoom().locator('input.value-input').fill(placeholder);
+		await minZoom().locator('input.value-input').press('Enter');
+		await expect.poll(() => page.url()).toContain('styles=');
+		expect(page.url()).not.toMatch(/[&#]zooms=/);
+		await expect(minZoom()).toHaveClass(/modified/);
+
+		await page.reload();
+		await page.waitForSelector('.maplibregl-versatiles-styler', { state: 'attached' });
+		await section(page, 'Layers').locator('summary').click();
+		await row(section(page, 'Layers'), 'Boundaries').locator('button.expander').click();
+		await expect(minZoom().locator('button.value')).toHaveText(placeholder);
+		await expect(minZoom()).toHaveClass(/modified/);
+		expect(page.url()).toContain('styles=');
+	});
+
 	test('3D buildings extrude the buildings', async ({ page }) => {
 		const layers = section(page, 'Layers');
 		await layers.locator('summary').click();

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { byteLength, copyText, downloadStyle, downloadText, formatSize, styleJson } from './export';
 import type { StyleSpecification } from 'maplibre-gl';
+import { vectorExportStyle, type StylerSettings } from '../style/pipeline';
+import { emptyLayerStyles, type LayerStyles } from '../style/layer_styles';
 
 const style = { version: 8, sources: {}, layers: [] } as unknown as StyleSpecification;
 
@@ -116,5 +118,37 @@ describe('copyText', () => {
 		expect(writeText).toHaveBeenCalledWith("import { osm } from '@versatiles/style';");
 		// the styler reports it in the dialog instead of interrupting with a browser dialog
 		expect(alertSpy).not.toHaveBeenCalled();
+	});
+});
+
+describe('vectorExportStyle: the layer styles record', () => {
+	const exported = (layerStyles: LayerStyles) =>
+		vectorExportStyle(style, {
+			styleKey: 'gray',
+			minimal: {},
+			schema: 'shortbread',
+			sources: { provider: 'archive', config: { vector: 'pmtiles://x', assets: 'https://a' } },
+			settings: {
+				layerStyles,
+				overChart: [],
+				colorRelief: false,
+				hillshadeZooms: {},
+				layerPaint: {},
+			} as StylerSettings,
+		}).metadata as Record<string, unknown>;
+
+	it('records the layer styles in one key, and not the older zoom and role keys', () => {
+		const styles: LayerStyles = {
+			groups: { land: { minzoom: 6, role: 'switch' } },
+			layers: {},
+		};
+		const metadata = exported(styles);
+		expect(metadata['seavektra:layerStyles']).toEqual(styles);
+		expect(metadata).not.toHaveProperty('seavektra:layerZooms');
+		expect(metadata).not.toHaveProperty('seavektra:layerRoles');
+	});
+
+	it('records nothing when no layer is styled', () => {
+		expect(exported(emptyLayerStyles())).not.toHaveProperty('seavektra:layerStyles');
 	});
 });

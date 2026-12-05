@@ -13,6 +13,7 @@ import {
 	type BasemapState,
 	type HashStorage,
 } from './hash';
+import { stylesFromParam, stylesOfParams } from './layer_params';
 
 function createMockMap(overrides: Partial<Record<string, any>> = {}) {
 	return {
@@ -131,6 +132,23 @@ describe('HashManager', () => {
 			window.dispatchEvent(new HashChangeEvent('hashchange'));
 			expect(onChange).toHaveBeenCalledTimes(1);
 			expect(onChange).toHaveBeenCalledWith('roles', null);
+		});
+
+		it('carries the styles of layer groups as one parameter, and reports them when the hash changes', () => {
+			const onChange = vi.fn();
+			const hm = new HashManager(createMockMap(), vi.fn(), undefined, undefined, { onChange });
+			hm.initialize();
+			const styles = encodeConfig({ groups: { land: { minzoom: 6 } }, layers: {} });
+
+			hm.setLayerParam('styles', styles);
+			vi.advanceTimersByTime(400);
+			expect(
+				String(replaceStateSpy.mock.calls[replaceStateSpy.mock.calls.length - 1]?.[2])
+			).toContain(`styles=${styles}`);
+
+			window.location.hash = '#map=10/51.5/-0.12';
+			window.dispatchEvent(new HashChangeEvent('hashchange'));
+			expect(onChange).toHaveBeenCalledWith('styles', null);
 		});
 
 		it('reads the source roles and the over-chart groups a page opens with', () => {
@@ -835,6 +853,38 @@ describe('basemap state', () => {
 			vi.restoreAllMocks();
 		});
 
+		it('migrates old zooms and roles: the next write has styles and neither of them', () => {
+			const saved: BasemapState[] = [];
+			const roles = { 'boundaries.maritime': 'online' };
+			const initial: BasemapState = {
+				version: 1,
+				params: { style: 'gray', zooms: encodeConfig(zooms), roles: encodeConfig(roles) },
+			};
+			const hm = new HashManager(
+				createMockMap(),
+				vi.fn(),
+				undefined,
+				undefined,
+				{ onChange: vi.fn() },
+				basemapStorage(initial, (state) => saved.push(state)),
+				memoryLocation()
+			);
+			const styles = stylesOfParams(hm.initialize().layers);
+			expect(styles.groups['boundaries.maritime']).toEqual({ minzoom: 3, role: 'online' });
+
+			// What Styler does: write the styles, and drop the older params.
+			hm.setLayerParam('styles', encodeConfig(styles as unknown as Record<string, unknown>));
+			hm.setLayerParam('zooms', null);
+			hm.setLayerParam('roles', null);
+			hm.flush();
+			const params = saved[saved.length - 1].params;
+			expect(params.styles).toEqual(styles);
+			expect(params).not.toHaveProperty('zooms');
+			expect(params).not.toHaveProperty('roles');
+			expect(Object.keys(hm.layerParams)).toEqual(['styles']);
+			hm.destroy();
+		});
+
 		it('starts from the basemap state, reports what it writes, and leaves the page URL alone', () => {
 			const replaceState = vi.spyOn(window.history, 'replaceState');
 			const listen = vi.spyOn(window, 'addEventListener');
@@ -862,5 +912,27 @@ describe('basemap state', () => {
 			expect(window.location.hash).toBe('');
 			hm.destroy();
 		});
+	});
+});
+
+describe('stylesFromParam', () => {
+	const styles = encodeConfig({ groups: { land: { minzoom: 4 } }, layers: {} });
+	const zooms = encodeConfig({ land: { min: 6 }, water: { max: 9 } });
+	const roles = encodeConfig({ land: 'online' });
+
+	it('reads styles alone', () => {
+		expect(stylesFromParam(styles, null, null).groups).toEqual({ land: { minzoom: 4 } });
+	});
+
+	it('migrates older zooms and roles when there are no styles', () => {
+		expect(stylesFromParam(null, zooms, roles).groups).toEqual({
+			land: { minzoom: 6, role: 'online' },
+			water: { maxzoom: 9 },
+		});
+	});
+
+	it('takes styles over zooms and roles', () => {
+		expect(stylesFromParam(styles, zooms, roles).groups).toEqual({ land: { minzoom: 4 } });
+		expect(stylesOfParams({ styles, zooms, roles }).groups).toEqual({ land: { minzoom: 4 } });
 	});
 });

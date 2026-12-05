@@ -48,13 +48,15 @@
 		modified?: boolean;
 		/** Small arrows beside the value that change it by one `step`. */
 		stepper?: boolean;
-		/** Where the arrows start from while there is no value and no default. Default: `min`. */
+		/** Where the slider and the arrows start from while there is no value and no default. Default: `min`. */
 		stepFrom?: number;
 		onchange?: () => void;
 	} = $props();
 
 	let options = $derived({ min, max, scale, step: step ?? 1 / scale, logarithmic });
 	let range = $derived(sliderRange(options));
+	/** Where the slider and the arrows stand: the value, else the default, else `stepFrom`. */
+	let shown = $derived(value ?? defaultValue ?? stepFrom ?? min);
 	let isModified = $derived(modified ?? value !== defaultValue);
 
 	function handleChange(e: Event) {
@@ -73,10 +75,7 @@
 	/** One step down or up from what is shown, kept within `min`–`max`. */
 	function stepBy(direction: -1 | 1) {
 		const size = step ?? 1 / scale;
-		const next = Math.min(
-			max,
-			Math.max(min, (value ?? defaultValue ?? stepFrom ?? min) + direction * size)
-		);
+		const next = Math.min(max, Math.max(min, shown + direction * size));
 		if (next === value) return;
 		value = next;
 		onchange?.();
@@ -103,9 +102,8 @@
 			min={range.min}
 			max={range.max}
 			step={range.step}
-			value={sliderPosition(value ?? defaultValue ?? min, options)}
-			style:--val="{((sliderPosition(value ?? defaultValue ?? min, options) - range.min) /
-				(range.max - range.min)) *
+			value={sliderPosition(shown, options)}
+			style:--val="{((sliderPosition(shown, options) - range.min) / (range.max - range.min)) *
 				100}%"
 			{disabled}
 			onchange={handleChange}
@@ -116,7 +114,7 @@
 					type="button"
 					class="step-button"
 					aria-label="{label} down"
-					disabled={disabled || (value ?? defaultValue ?? stepFrom ?? min) <= min}
+					disabled={disabled || shown <= min}
 					onclick={() => stepBy(-1)}>‹</button
 				>
 			{/if}
@@ -132,7 +130,7 @@
 					type="button"
 					class="step-button"
 					aria-label="{label} up"
-					disabled={disabled || (value ?? defaultValue ?? stepFrom ?? min) >= max}
+					disabled={disabled || shown >= max}
 					onclick={() => stepBy(1)}>›</button
 				>
 			{/if}

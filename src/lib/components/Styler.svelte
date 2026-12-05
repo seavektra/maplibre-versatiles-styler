@@ -81,7 +81,7 @@
 		type NewGroupValue,
 	} from '../style/basemap';
 	import { parseLayerMapping } from '../style/layer_mapping';
-	import { groupZoomDefaults, tileLayerZooms, type LayerZooms } from '../style/zooms';
+	import { groupZoomDefaults, tileLayerZooms } from '../style/zooms';
 	import { provideFontPickerState } from './state/font_picker.svelte';
 	import { provideColorPickerState } from './state/color_picker.svelte';
 	import { labelTexts } from '../browser/map_labels';
@@ -93,8 +93,7 @@
 	import ExportDialog from './ExportDialog.svelte';
 	import SourceOptions from './sections/SourceOptions.svelte';
 	import { ONLINE_STATE } from '../style/online';
-	import { type LayerRoles } from '../style/roles';
-	import { migrateLayerStyles } from '../style/layer_styles';
+	import { emptyLayerStyles, isEmptyLayerStyles, type LayerStyles } from '../style/layer_styles';
 	import type { RoleStatus } from '../style/role_status';
 	import { DEFAULT_OVER_CHART, overChartChanges } from '../style/chart_anchor';
 	import { type ColorRelief } from '../style/color_relief';
@@ -109,9 +108,8 @@
 		newGroupsFromParam,
 		paintFromParam,
 		reliefFromParam,
-		rolesFromParam,
 		shadeFromParam,
-		zoomsFromParam,
+		stylesOfParams,
 	} from '../transfer/layer_params';
 	import InspectPanel from './InspectPanel.svelte';
 	import { inspectClick, type InspectableMap, type InspectClick } from '../style/inspect_tiles';
@@ -350,10 +348,8 @@
 		const defaults = vectorDefaults(currentStyleKey as Palette);
 		return basemapMapping ? withNewGroups(defaults, basemapMapping) : defaults;
 	});
-	/** The zoom ranges set for the vector style's layer groups, by group path. */
-	let layerZooms = $state<LayerZooms>({});
-	/** The source roles set for the vector style's layer groups, by group path: none is Auto. */
-	let layerRoles = $state<LayerRoles>({});
+	/** The styles set for the vector style's layer groups and layers: zoom ranges and source roles. */
+	let layerStyles = $state<LayerStyles>(emptyLayerStyles());
 	/** The layer groups drawn over the chart, by group path. */
 	let overChart = $state<string[]>([...DEFAULT_OVER_CHART]);
 	/** Colour by height, drawn from the elevation tiles under the hillshade. */
@@ -524,10 +520,7 @@
 	/** The styler's own settings that go into the vector style, as they are now. */
 	function stylerSettings(): StylerSettings {
 		return {
-			layerStyles: migrateLayerStyles(
-				$state.snapshot(layerZooms) as LayerZooms,
-				$state.snapshot(layerRoles) as LayerRoles
-			),
+			layerStyles: $state.snapshot(layerStyles) as LayerStyles,
 			overChart: $state.snapshot(overChart) as string[],
 			colorRelief: $state.snapshot(colorRelief) as ColorRelief,
 			hillshadeZooms: $state.snapshot(hillshadeZooms) as ZoomRamp,
@@ -852,8 +845,7 @@
 			layerPaint = result.layerPaint ?? {};
 			applyNewGroups(result.newGroups ?? {});
 		}
-		layerZooms = result.layerZooms ?? {};
-		layerRoles = result.layerRoles ?? {};
+		layerStyles = result.layerStyles ?? emptyLayerStyles();
 		overChart = result.overChart ?? [...DEFAULT_OVER_CHART];
 		colorRelief = result.colorRelief ?? false;
 		hillshadeZooms = result.hillshadeZooms ?? {};
@@ -915,9 +907,11 @@
 		}
 		if (param === 'paint') layerPaint = paintFromParam(encoded);
 		else if (param === 'groups') applyNewGroups(newGroupsFromParam(encoded));
-		else if (param === 'zooms') layerZooms = zoomsFromParam(encoded);
-		else if (param === 'roles') layerRoles = rolesFromParam(encoded);
-		else if (param === 'relief') colorRelief = reliefFromParam(encoded);
+		// The older zooms and roles of a link stand in for styles it lacks, so any of the three
+		// recomputes them from all that the hash holds.
+		else if (param === 'styles' || param === 'zooms' || param === 'roles') {
+			if (hashManager) layerStyles = stylesOfParams(hashManager.layerParams);
+		} else if (param === 'relief') colorRelief = reliefFromParam(encoded);
 		else if (param === 'shade') hillshadeZooms = shadeFromParam(encoded);
 		else overChart = chartFromParam(encoded);
 	}
@@ -1017,8 +1011,7 @@
 							: undefined
 					);
 			const { styleKey, config: hashConfig, panelOpen, sources, layers } = hashManager.initialize();
-			layerZooms = zoomsFromParam(layers.zooms);
-			layerRoles = rolesFromParam(layers.roles);
+			layerStyles = stylesOfParams(layers);
 			overChart = chartFromParam(layers.chart);
 			colorRelief = reliefFromParam(layers.relief);
 			hillshadeZooms = shadeFromParam(layers.shade);
@@ -1038,16 +1031,18 @@
 
 	// Opening and closing the panel is part of the shared state: a link shows the map as it was left.
 	$effect(() => hashManager?.setPanelOpen(paneOpen));
-	// And so are the zoom ranges of the layer groups.
+	// And so are the styles of the layer groups: their zoom ranges and source roles. The older `zooms`
+	// and `roles` params are cleared, as the styles hold what they held.
 	$effect(() => {
-		const zooms = $state.snapshot(layerZooms) as LayerZooms;
-		hashManager?.setLayerParam('zooms', Object.keys(zooms).length > 0 ? encodeConfig(zooms) : null);
+		const styles = $state.snapshot(layerStyles) as LayerStyles;
+		hashManager?.setLayerParam(
+			'styles',
+			isEmptyLayerStyles(styles) ? null : encodeConfig(styles as unknown as Record<string, unknown>)
+		);
+		hashManager?.setLayerParam('zooms', null);
+		hashManager?.setLayerParam('roles', null);
 	});
-	// And their source roles, and the groups drawn over the chart where they are not the default.
-	$effect(() => {
-		const roles = $state.snapshot(layerRoles) as LayerRoles;
-		hashManager?.setLayerParam('roles', Object.keys(roles).length > 0 ? encodeConfig(roles) : null);
-	});
+	// And the groups drawn over the chart, where they are not the default.
 	$effect(() => {
 		const over = $state.snapshot(overChart) as string[];
 		hashManager?.setLayerParam('chart', overChartChanges(over) > 0 ? encodeConfig({ over }) : null);
@@ -1259,11 +1254,10 @@
 				hasLandcover={landcoverAvailable(loadedSources)}
 				fontFaces={sources.fontFaces()}
 				{languages}
-				bind:zooms={layerZooms}
+				bind:styles={layerStyles}
 				{zoomDefaults}
 				{tileZooms}
 				{styleLayers}
-				bind:roles={layerRoles}
 				rolesShown={sourceConfig.online !== undefined && roleState !== undefined}
 				{roleState}
 				bind:overChart
