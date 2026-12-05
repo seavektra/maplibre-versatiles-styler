@@ -5,15 +5,19 @@
 	let {
 		label,
 		hint,
+		note,
 		disabled = false,
 		value = $bindable(),
 		defaultValue,
 		options,
 		modified,
+		allowSame = false,
 		onchange,
 	}: {
 		label: string;
 		hint?: string;
+		/** A small line under the label, e.g. where the value comes from. */
+		note?: string;
 		disabled?: boolean;
 		/** `undefined` selects no option, e.g. for a group whose topics differ. */
 		value: string | undefined;
@@ -22,6 +26,8 @@
 		options: SelectOption[];
 		/** Overrides `value !== defaultValue`, e.g. when `value` summarises several settings. */
 		modified?: boolean;
+		/** Writes `value` also on a click of the option already selected, e.g. to pin a value inherited. */
+		allowSame?: boolean;
 		onchange?: () => void;
 	} = $props();
 
@@ -29,7 +35,7 @@
 	let selectedIndex = $derived(options.findIndex((option) => option.value === value));
 
 	function choose(next: string) {
-		if (next === value) return;
+		if (next === value && !allowSame) return;
 		value = next;
 		onchange?.();
 	}
@@ -62,6 +68,7 @@
 <InputRow
 	{label}
 	{hint}
+	{note}
 	{disabled}
 	containerClass="segmented-container"
 	{isModified}

@@ -441,6 +441,11 @@
 	/** The zooms each tile layer is in the tiles at, for what each layer group's ⓘ lists. */
 	/** The layers of the vector style on the map, for what each layer group's ⓘ lists. */
 	let styleLayers = $state.raw<StyleSpecification['layers'] | undefined>();
+	/**
+	 * The layers of the vector style as built, before the Layers panel's styles and the switch to online
+	 * tiles: what the panel's fields show where nothing is set.
+	 */
+	let themeLayers = $state.raw<StyleSpecification['layers'] | undefined>();
 	let tileZooms = $derived(vectorTileJSON ? tileLayerZooms(vectorTileJSON) : {});
 
 	function setBaseStyle(key: StyleKey, hashConfig?: Record<string, unknown> | null) {
@@ -470,6 +475,8 @@
 				roles?: RoleStatus;
 				/** The warnings of the Layers panel's styles: the fades not applied. */
 				warnings?: RoleWarning[];
+				/** The vector style's layers before the Layers panel's styles and the online tiles. */
+				themeLayers?: StyleSpecification['layers'];
 		  }
 		| undefined {
 		const styleKey = currentStyleKey;
@@ -506,7 +513,7 @@
 		// A bound styler waits for its mapping, which waits for the tiles.
 		const mapping = basemapMapping;
 		if (basemap && !mapping) return undefined;
-		const { style, roles, warnings } = buildStylerVectorStyle({
+		const { style, themeLayers, roles, warnings } = buildStylerVectorStyle({
 			styleKey,
 			state,
 			assets: sourceConfig.assets,
@@ -524,6 +531,7 @@
 			rendered: { styleKey, sources: sourceConfig, options: state },
 			roles,
 			warnings,
+			themeLayers,
 		};
 	}
 
@@ -601,6 +609,7 @@
 			);
 			rendered = next.rendered;
 			styleLayers = next.rendered.styleKey === 'satellite' ? undefined : next.style.layers;
+			themeLayers = next.themeLayers;
 			roleState = next.roles;
 			styleWarnings = next.warnings ?? [];
 			hashManager?.setConfig(minimal);
@@ -1269,6 +1278,7 @@
 				{zoomDefaults}
 				{tileZooms}
 				{styleLayers}
+				{themeLayers}
 				rolesShown={sourceConfig.online !== undefined && roleState !== undefined}
 				{roleState}
 				{styleWarnings}

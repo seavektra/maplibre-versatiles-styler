@@ -13,6 +13,8 @@
 		expanded,
 		onToggle,
 		warning,
+		note,
+		labelsInput = true,
 		leading,
 		children,
 	}: {
@@ -30,6 +32,10 @@
 		onToggle?: () => void;
 		/** A notice shown below the row. */
 		warning?: string;
+		/** A small line under the label, e.g. where the value comes from. */
+		note?: string;
+		/** Whether the label names the row's input; off for a row whose `children` render none. */
+		labelsInput?: boolean;
 		/** A control before the label, e.g. a color swatch or a visibility toggle. */
 		leading?: Snippet;
 		children: Snippet<[string]>;
@@ -70,14 +76,17 @@
 				<!-- A larger target for a finger only: the ⓘ button is what the keyboard and a mouse use. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<label
-					for={uid}
+					for={labelsInput ? uid : undefined}
 					title={name}
 					onpointerdown={(e) => (touched = e.pointerType !== 'mouse')}
 					onclick={tapLabel}>{label}</label
 				><HintTip {label} {hint} bind:this={tip} />
 			</span>
 		{:else}
-			<label for={uid} title={name}>{label}</label>
+			<label for={labelsInput ? uid : undefined} title={name}>{label}</label>
+		{/if}
+		{#if note}
+			<span class="note">{note}</span>
 		{/if}
 	</div>
 	<div class="input">

@@ -75,4 +75,25 @@ describe('buildStylerVectorStyle', () => {
 		expect(warnings).toEqual([warning]);
 		expect(roles?.warnings).not.toContainEqual(warning);
 	});
+
+	it('returns the theme layers as built, before the layer styles and the switch to online tiles', () => {
+		const { style, themeLayers } = buildStylerVectorStyle({
+			styleKey: 'colorful' as Palette,
+			state: vectorDefaults('colorful') as VectorState,
+			assets: 'https://example.org',
+			sources: { vector },
+			groups,
+			online: { tileJSON: vector, from: 9 },
+			settings: {
+				...settings,
+				layerStyles: {
+					groups: {},
+					layers: { 'land-forest': { minzoom: 7, color: '#ff0000' } },
+				},
+			},
+		});
+		expect(themeLayers).toEqual(theme.layers);
+		const drawn = style.layers.find((layer) => layer.id === 'land-forest');
+		expect(drawn).toMatchObject({ minzoom: 7, paint: { 'fill-color': '#ff0000' } });
+	});
 });

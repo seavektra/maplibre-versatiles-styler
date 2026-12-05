@@ -16,6 +16,8 @@
 		onReset,
 		expanded,
 		onToggle,
+		slider = true,
+		containerClass = 'visibility-container',
 	}: {
 		label: string;
 		/** What the group holds: an ⓘ after the label shows it. */
@@ -30,6 +32,9 @@
 		onReset: () => void;
 		expanded?: boolean;
 		onToggle?: () => void;
+		/** Whether the row has an opacity slider; without one it is only shown or hidden. */
+		slider?: boolean;
+		containerClass?: string;
 	} = $props();
 
 	let mixed = $derived(value === undefined);
@@ -63,7 +68,8 @@
 	{hint}
 	{name}
 	{disabled}
-	containerClass="visibility-container"
+	{containerClass}
+	labelsInput={slider}
 	isModified={modified}
 	{onReset}
 	{expanded}
@@ -82,24 +88,26 @@
 		></button>
 	{/snippet}
 	{#snippet children(uid)}
-		<input
-			id={uid}
-			type="range"
-			min="0"
-			max="100"
-			step="5"
-			value={percent}
-			style:--val="{percent}%"
-			disabled={disabled || mixed}
-			aria-label="{label} opacity"
-			onchange={handleRange}
-		/>
-		<EditableValue
-			label="{label} opacity"
-			{disabled}
-			display={mixed ? '—' : `${percent}%`}
-			editText={mixed ? '' : String(percent)}
-			oncommit={handleTyped}
-		/>
+		{#if slider}
+			<input
+				id={uid}
+				type="range"
+				min="0"
+				max="100"
+				step="5"
+				value={percent}
+				style:--val="{percent}%"
+				disabled={disabled || mixed}
+				aria-label="{label} opacity"
+				onchange={handleRange}
+			/>
+			<EditableValue
+				label="{label} opacity"
+				{disabled}
+				display={mixed ? '—' : `${percent}%`}
+				editText={mixed ? '' : String(percent)}
+				oncommit={handleTyped}
+			/>
+		{/if}
 	{/snippet}
 </InputRow>

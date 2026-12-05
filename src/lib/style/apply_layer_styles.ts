@@ -66,7 +66,7 @@ function applyToLayer(
 }
 
 /** The paint property that sets the colour of each layer type that has one. */
-const COLOR_PROPERTY: Record<string, string> = {
+export const COLOR_PROPERTY: Record<string, string> = {
 	fill: 'fill-color',
 	line: 'line-color',
 	circle: 'circle-color',

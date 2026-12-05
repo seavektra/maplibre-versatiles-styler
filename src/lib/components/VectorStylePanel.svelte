@@ -36,6 +36,7 @@
 		zoomDefaults,
 		tileZooms = {},
 		styleLayers,
+		themeLayers,
 		rolesShown = false,
 		roleState,
 		styleWarnings = [],
@@ -69,6 +70,8 @@
 		tileZooms?: Record<string, ZoomSpan>;
 		/** The layers of the style on the map. */
 		styleLayers?: StyleSpecification['layers'];
+		/** The layers of the style as built, before the Layers panel's styles: its fields' theme values. */
+		themeLayers?: StyleSpecification['layers'];
 		/** Whether the groups offer their source role: only while the map draws online tiles above. */
 		rolesShown?: boolean;
 		/** What the source roles of the style on the map come to. */
@@ -83,7 +86,7 @@
 		hillshadeZooms?: ZoomRamp;
 		/** Names of layer groups by path, from a basemap's layer mapping. */
 		labels?: Record<string, string>;
-		/** The style layers a basemap's layer mapping adds, whose paint the groups' ⓘ edits. */
+		/** The style layers a basemap's layer mapping adds, whose paint their layer forms edit. */
 		newLayers?: NewStyleLayer[];
 		/** The paint of those layers, by id. */
 		layerPaint?: LayerPaint;
@@ -180,6 +183,7 @@
 		{zoomDefaults}
 		{tileZooms}
 		{styleLayers}
+		{themeLayers}
 		{rolesShown}
 		{roleState}
 		{styleWarnings}

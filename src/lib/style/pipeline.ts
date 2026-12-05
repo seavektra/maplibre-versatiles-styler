@@ -63,10 +63,13 @@ export interface VectorStyleInputs {
 
 /**
  * The vector style, what the source roles come to when it draws online tiles above, and the warnings
- * of the Layers panel's styles, which stand with or without online tiles: the fades not applied.
+ * of the Layers panel's styles, which stand with or without online tiles: the fades not applied. With
+ * them the theme's layers: the style as built and mapped, before the Layers panel's styles and the
+ * switch to online tiles, which the panel's fields show where nothing is set.
  */
 export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 	style: StyleSpecification;
+	themeLayers: StyleSpecification['layers'];
 	roles?: RoleStatus;
 	warnings: RoleWarning[];
 } {
@@ -79,11 +82,12 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 			assets,
 			sources
 		);
-	const { style: zoomed, unfaded } = applyLayerStyles(
-		mapping ? buildMappedStyle(build, state, mapping, settings.layerPaint) : build(state),
-		settings.layerStyles,
-		groups
-	);
+	const themed = mapping
+		? buildMappedStyle(build, state, mapping, settings.layerPaint)
+		: build(state);
+	// `applyLayerStyles` and the steps after it copy the layers they change, so these stay as built.
+	const themeLayers = themed.layers;
+	const { style: zoomed, unfaded } = applyLayerStyles(themed, settings.layerStyles, groups);
 	let style = zoomed;
 	let roles: RoleStatus | undefined;
 	if (online) {
@@ -110,7 +114,7 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 	style = withColorRelief(style, settings.colorRelief, sources.elevation);
 	style = withHillshadeRamp(style, settings.hillshadeZooms);
 	const warnings = probeColors ? [] : fadeWarnings(unfaded, settings.layerStyles, groups);
-	return { style, ...(roles ? { roles } : {}), warnings };
+	return { style, themeLayers, ...(roles ? { roles } : {}), warnings };
 }
 
 /** What an exported vector style records besides the style: what importing it again restores. */

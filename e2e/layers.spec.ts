@@ -25,6 +25,28 @@ async function setRange(range: Locator, value: number) {
 	await range.dispatchEvent('change');
 }
 
+/** Opens the Layers section and Roads › Streets › Residential, a leaf group with line layers. */
+async function openResidential(page: Page): Promise<Locator> {
+	const layers = section(page, 'Layers');
+	await layers.locator('summary').click();
+	for (const group of ['Roads', 'Streets', 'Residential']) {
+		await row(layers, group).locator('button.expander').click();
+	}
+	return layers;
+}
+
+/** The fields of an expanded group, which come right after its row. */
+function groupBody(scope: Locator, label: string): Locator {
+	return row(scope, label).locator(
+		'xpath=following-sibling::div[contains(@class, "group-body")][1]'
+	);
+}
+
+/** The form of an expanded style layer, which comes right after its row. */
+function layerForm(scope: Locator, id: string): Locator {
+	return row(scope, id).locator('xpath=following-sibling::div[contains(@class, "nested")][1]');
+}
+
 test.beforeEach(async ({ page }) => {
 	await page.goto('/#panel=open');
 	await page.waitForSelector('.maplibregl-versatiles-styler', { state: 'attached' });
@@ -173,6 +195,64 @@ test.describe('layers', () => {
 		await expect(minZoom().locator('button.value')).toHaveText(placeholder);
 		await expect(minZoom()).toHaveClass(/modified/);
 		expect(page.url()).toContain('styles=');
+	});
+
+	test('a style layer gets its own colour, and the group’s other layers keep theirs', async ({
+		page,
+	}) => {
+		const layers = await openResidential(page);
+		const color = async (id: string) => (await layer(page, id))?.paint?.['line-color'];
+		const others = JSON.stringify([
+			await color('street-livingstreet'),
+			await color('street-minor:outline'),
+		]);
+
+		await row(layers, 'street-minor').locator('button.expander').click();
+		const colour = row(layerForm(layers, 'street-minor'), 'Colour').locator('input.color-text');
+		await colour.fill('#ff0000');
+		await colour.press('Enter');
+
+		await expect.poll(() => color('street-minor')).toMatch(/^#ff0000$/i);
+		expect(
+			JSON.stringify([await color('street-livingstreet'), await color('street-minor:outline')])
+		).toBe(others);
+		await expect(row(layers, 'street-minor')).toHaveClass(/modified/);
+	});
+
+	test('a style layer shows the fade its group sets, and where it comes from', async ({ page }) => {
+		const layers = await openResidential(page);
+		// The group's own Fade in comes first in its body, before the rows of its style layers.
+		const fadeIn = groupBody(layers, 'Residential')
+			.locator('.entry', { has: page.locator('label:text-is("Fade in")') })
+			.first();
+		await fadeIn.locator('button.value').click();
+		await fadeIn.locator('input.value-input').fill('2');
+		await fadeIn.locator('input.value-input').press('Enter');
+		await expect(fadeIn).toHaveClass(/modified/);
+
+		await row(layers, 'street-minor').locator('button.expander').click();
+		const layerFade = row(layerForm(layers, 'street-minor'), 'Fade in');
+		await expect(layerFade.locator('button.value')).toHaveText('2 zooms');
+		await expect(layerFade.locator('.note')).toHaveText('from Roads › Streets › Residential');
+		await expect(layerFade).not.toHaveClass(/modified/);
+	});
+
+	test('the reset of a group clears the styles of its layers', async ({ page }) => {
+		const layers = await openResidential(page);
+		const color = async () => (await layer(page, 'street-minor'))?.paint?.['line-color'];
+		const usual = JSON.stringify(await color());
+
+		await row(layers, 'street-minor').locator('button.expander').click();
+		const colour = row(layerForm(layers, 'street-minor'), 'Colour').locator('input.color-text');
+		await colour.fill('#ff0000');
+		await colour.press('Enter');
+		await expect.poll(color).toMatch(/^#ff0000$/i);
+		await expect.poll(() => page.url()).toContain('styles=');
+
+		await row(layers, 'Residential').locator('button.reset').click();
+		await expect.poll(async () => JSON.stringify(await color())).toBe(usual);
+		await expect(row(layers, 'street-minor')).not.toHaveClass(/modified/);
+		await expect.poll(() => page.url()).not.toContain('styles=');
 	});
 
 	test('3D buildings extrude the buildings', async ({ page }) => {
