@@ -6,7 +6,7 @@ import {
 	type BasemapMapping,
 	type LayerPaint,
 } from './basemap';
-import { withChartAnchor } from './chart_anchor';
+import { overChartIds, withChartAnchor } from './chart_anchor';
 import { METADATA_RELIEF_KEY, withColorRelief, type ColorRelief } from './color_relief';
 import {
 	buildVectorStyle,
@@ -17,10 +17,17 @@ import {
 } from './config';
 import type { NewGroupValue } from './basemap';
 import { splitByZoom } from './online';
+import { baseMapSourceId } from './base_map_source';
 import { roleStatus, type RoleStatus } from './role_status';
-import { fadeWarnings, rolesByLayer, type RoleWarning } from './roles';
+import { effectiveRole, fadeWarnings, rolesByLayer, type RoleWarning } from './roles';
+import { mergeStyleLayers, type KeptApart, type MergedRun } from './merge_layers';
 import { applyLayerStyles } from './apply_layer_styles';
-import { isEmptyLayerStyles, METADATA_LAYER_STYLES_KEY, type LayerStyles } from './layer_styles';
+import {
+	isEmptyLayerStyles,
+	METADATA_LAYER_STYLES_KEY,
+	resolveLayerStyle,
+	type LayerStyles,
+} from './layer_styles';
 import type { ChosenSources, VectorSchema } from './sources';
 import { METADATA_HILLSHADE_KEY, isEmptyRamp, withHillshadeRamp, type ZoomRamp } from './zoom_ramp';
 
@@ -70,8 +77,15 @@ export interface VectorStyleInputs {
 export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 	style: StyleSpecification;
 	themeLayers: StyleSpecification['layers'];
+	/**
+	 * The layers with the Layers panel's styles applied, before the merge: what the warnings about
+	 * layers' filters and roles read, as a merged layer's filter hides its members'.
+	 */
+	unmergedLayers: StyleSpecification['layers'];
 	roles?: RoleStatus;
 	warnings: RoleWarning[];
+	/** What the merge of layers did; left out when no layer is set to merge, and with colour probes. */
+	merge?: { runs: MergedRun[]; keptApart: KeptApart[] };
 } {
 	const { styleKey, state, assets, sources, groups, mapping, online, settings, probeColors } =
 		inputs;
@@ -87,20 +101,56 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 		: build(state);
 	// `applyLayerStyles` and the steps after it copy the layers they change, so these stay as built.
 	const themeLayers = themed.layers;
-	const { style: zoomed, unfaded } = applyLayerStyles(themed, settings.layerStyles, groups);
+	const { style: styled, unfaded } = applyLayerStyles(themed, settings.layerStyles, groups);
+	const layerRoles = rolesByLayer(settings.layerStyles, groups);
+	const baseSource = baseMapSourceId(styled);
+	const roleOf = (layer: StyleSpecification['layers'][number]) =>
+		online ? effectiveRole(layer, layerRoles.get(layer.id), online.from) : 'offline';
+	// Merge runs of line and fill layers that differ only in data-driven paint, so the app draws fewer
+	// layers. A run shares its source role and whether it draws over the chart; switch layers stay
+	// apart, as their online copy fades in by opacity. Layers of another source than the base map's
+	// have no role to split by. The inspector's colour probes tell layers apart by colour, so they get
+	// the layers unmerged.
+	const eligibleById = new Map<string, boolean>();
+	const eligible = (id: string) => {
+		let result = eligibleById.get(id);
+		if (result === undefined) {
+			const resolved = resolveLayerStyle(settings.layerStyles, groups, id).style;
+			result = resolved.merge === true && resolved.hidden !== true;
+			eligibleById.set(id, result);
+		}
+		return result;
+	};
+	let zoomed = styled;
+	let merge: { runs: MergedRun[]; keptApart: KeptApart[] } | undefined;
+	if (!probeColors && styled.layers.some((layer) => eligible(layer.id))) {
+		const overIds = overChartIds(styled.layers, settings.overChart, groups);
+		const mergeRole = (layer: StyleSpecification['layers'][number]) =>
+			'source' in layer && layer.source === baseSource ? roleOf(layer) : 'other';
+		const merged = mergeStyleLayers(styled, eligible, (layer) => {
+			const role = mergeRole(layer);
+			return role === 'switch' ? `switch ${layer.id}` : `${role} ${overIds.has(layer.id)}`;
+		});
+		zoomed = merged.style;
+		merge = { runs: merged.runs, keptApart: merged.keptApart };
+		// A merged layer keeps its first layer's id and may start at a lower zoom than that layer did,
+		// so its role is pinned. The members share an effective role by the key, so this changes
+		// nothing for them; it is a safeguard that does not depend on the merged layer's minzoom.
+		const byId = new Map(styled.layers.map((layer) => [layer.id, layer]));
+		for (const run of merged.runs) {
+			const first = byId.get(run.id);
+			if (first && mergeRole(first) !== 'other') layerRoles.set(run.id, roleOf(first));
+		}
+	}
 	let style = zoomed;
 	let roles: RoleStatus | undefined;
 	if (online) {
-		style = splitByZoom(
-			zoomed,
-			online.tileJSON,
-			online.from,
-			rolesByLayer(settings.layerStyles, groups)
-		);
+		style = splitByZoom(zoomed, online.tileJSON, online.from, layerRoles);
 		// The colour probes of the inspector ask for none of it.
 		if (!probeColors) {
+			// The unmerged layers, so that an explicit role's warning stays with its own layer.
 			roles = roleStatus(
-				zoomed,
+				styled,
 				style,
 				settings.layerStyles,
 				groups,
@@ -114,7 +164,14 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 	style = withColorRelief(style, settings.colorRelief, sources.elevation);
 	style = withHillshadeRamp(style, settings.hillshadeZooms);
 	const warnings = probeColors ? [] : fadeWarnings(unfaded, settings.layerStyles, groups);
-	return { style, themeLayers, ...(roles ? { roles } : {}), warnings };
+	return {
+		style,
+		themeLayers,
+		unmergedLayers: styled.layers,
+		...(roles ? { roles } : {}),
+		warnings,
+		...(merge ? { merge } : {}),
+	};
 }
 
 /** What an exported vector style records besides the style: what importing it again restores. */

@@ -446,6 +446,8 @@
 	 * tiles: what the panel's fields show where nothing is set.
 	 */
 	let themeLayers = $state.raw<StyleSpecification['layers'] | undefined>();
+	/** The layers with the Layers panel's styles applied, before the merge: what the warnings read. */
+	let unmergedLayers = $state.raw<StyleSpecification['layers'] | undefined>();
 	let tileZooms = $derived(vectorTileJSON ? tileLayerZooms(vectorTileJSON) : {});
 
 	function setBaseStyle(key: StyleKey, hashConfig?: Record<string, unknown> | null) {
@@ -477,6 +479,8 @@
 				warnings?: RoleWarning[];
 				/** The vector style's layers before the Layers panel's styles and the online tiles. */
 				themeLayers?: StyleSpecification['layers'];
+				/** The layers before the merge, for the warnings about layers' filters. */
+				unmergedLayers?: StyleSpecification['layers'];
 		  }
 		| undefined {
 		const styleKey = currentStyleKey;
@@ -513,7 +517,7 @@
 		// A bound styler waits for its mapping, which waits for the tiles.
 		const mapping = basemapMapping;
 		if (basemap && !mapping) return undefined;
-		const { style, themeLayers, roles, warnings } = buildStylerVectorStyle({
+		const { style, themeLayers, unmergedLayers, roles, warnings } = buildStylerVectorStyle({
 			styleKey,
 			state,
 			assets: sourceConfig.assets,
@@ -532,6 +536,7 @@
 			roles,
 			warnings,
 			themeLayers,
+			unmergedLayers,
 		};
 	}
 
@@ -583,8 +588,8 @@
 		basemapMapping
 			? basemapWarnings(
 					basemapMapping,
-					styleLayers
-						? ({ version: 8, sources: {}, layers: styleLayers } as StyleSpecification)
+					unmergedLayers
+						? ({ version: 8, sources: {}, layers: unmergedLayers } as StyleSpecification)
 						: undefined,
 					vectorTileJSON
 				)
@@ -610,6 +615,7 @@
 			rendered = next.rendered;
 			styleLayers = next.rendered.styleKey === 'satellite' ? undefined : next.style.layers;
 			themeLayers = next.themeLayers;
+			unmergedLayers = next.unmergedLayers;
 			roleState = next.roles;
 			styleWarnings = next.warnings ?? [];
 			hashManager?.setConfig(minimal);
