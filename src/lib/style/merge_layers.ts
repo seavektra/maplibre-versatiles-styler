@@ -27,7 +27,8 @@
  * members' zoom clauses (`["zoom"]` is not allowed there); the merged filter keeps them, and on a
  * tilted map a filter reads the tile's zoom, not the camera's.
  *
- * The same logic runs as merge-layers.mjs in chartmanager/scripts/basemap-layers on exported styles.
+ * chartmanager/scripts/basemap-layers/merge-layers.mjs is an earlier JavaScript version used to preview
+ * merges on exported styles; this file is the reference.
  */
 
 import { Color, convertFilter } from '@maplibre/maplibre-gl-style-spec';
