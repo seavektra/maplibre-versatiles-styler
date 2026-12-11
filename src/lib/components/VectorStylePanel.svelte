@@ -5,6 +5,7 @@
 	import { emptyLayerStyles, type LayerStyles } from '../style/layer_styles';
 	import type { RoleStatus } from '../style/role_status';
 	import type { RoleWarning } from '../style/roles';
+	import type { MergeReport } from '../style/merge_layers';
 	import { DEFAULT_OVER_CHART, overChartChanges } from '../style/chart_anchor';
 	import type { ColorRelief } from '../style/color_relief';
 	import { isEmptyRamp, type ZoomRamp } from '../style/zoom_ramp';
@@ -40,6 +41,8 @@
 		rolesShown = false,
 		roleState,
 		styleWarnings = [],
+		mergeReport,
+		unmergedLayers,
 		overChart = $bindable(),
 		colorRelief = $bindable(false),
 		hillshadeZooms = $bindable({}),
@@ -78,6 +81,10 @@
 		roleState?: RoleStatus;
 		/** The warnings of the styles set in the Layers panel, with or without online tiles. */
 		styleWarnings?: RoleWarning[];
+		/** What the merge of layers did to the style on the map. */
+		mergeReport?: MergeReport;
+		/** The layers before the merge, so that every style layer keeps its row in a group's ⓘ. */
+		unmergedLayers?: StyleSpecification['layers'];
 		/** The layer groups drawn over the chart. */
 		overChart: string[];
 		/** Colour by height, drawn from the elevation tiles. */
@@ -187,6 +194,8 @@
 		{rolesShown}
 		{roleState}
 		{styleWarnings}
+		{mergeReport}
+		{unmergedLayers}
 		bind:overChart
 		{labels}
 		{newLayers}

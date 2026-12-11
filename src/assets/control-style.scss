@@ -676,6 +676,19 @@ $chevron-down: "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E
 				color: var(--warn);
 			}
 
+			// What the merge of layers did: one muted line under the Merge layers row.
+			.merge-summary {
+				grid-column: 1 / -1;
+				margin: 0;
+				font-size: 12px;
+				line-height: 1.35;
+				color: var(--muted);
+
+				strong {
+					color: var(--ink);
+				}
+			}
+
 			// What loading a tile source gave: below the address it was typed as, or beside its name.
 			.source-status {
 				min-width: 0;
@@ -1448,6 +1461,12 @@ $chevron-down: "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E
 			overscroll-behavior: contain;
 		}
 
+		// What the merge of layers did to a layer group, over its table.
+		.group-info-caption {
+			margin: 0 0 6px;
+			font-size: 13px;
+		}
+
 		// A layer group's map layers: what each draws, its zooms and its fade.
 		.group-info {
 			border-collapse: collapse;
@@ -1480,6 +1499,23 @@ $chevron-down: "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E
 				&:nth-child(n + 3) {
 					font-family: var(--font-mono);
 					white-space: nowrap;
+				}
+
+				// The tooltip is inverted (ink background, bg text): the accent and warn colours are mixed
+				// with the text colour so they read on it in both themes.
+				&.merged-into,
+				&.kept-apart {
+					min-width: 12em;
+					max-width: 22em;
+					white-space: normal;
+				}
+
+				&.merged-into {
+					color: color-mix(in srgb, var(--accent) 55%, var(--bg));
+				}
+
+				&.kept-apart {
+					color: color-mix(in srgb, var(--warn) 55%, var(--bg));
 				}
 			}
 		}

@@ -16,6 +16,7 @@ import {
 	type InspectIndexes,
 	type RenderedFeature,
 } from './inspect';
+import { offlineLayerId } from './online';
 import { summarizeLayer, type LayerSummary, type ZoomSpan } from './zooms';
 
 type StyleLayer = StyleSpecification['layers'][number];
@@ -116,9 +117,18 @@ export function matchesFilter(
 	feature: TileFeature,
 	geometryType?: string
 ): boolean {
+	return filterVerdict(filter, feature, geometryType) !== false;
+}
+
+/** Whether a feature passes a filter: `undefined` where an expression is not one this evaluates. */
+function filterVerdict(
+	filter: unknown,
+	feature: TileFeature,
+	geometryType?: string
+): boolean | undefined {
 	if (filter === undefined || filter === null) return true;
 	const value = evaluate(filter, feature, geometryType);
-	return value === UNKNOWN ? true : Boolean(value);
+	return value === UNKNOWN ? undefined : Boolean(value);
 }
 
 /**
@@ -496,6 +506,61 @@ export interface InspectContext {
 	full: readonly StyleLayer[];
 	/** The zooms each tile layer is in the tiles at. */
 	tileZooms: Record<string, ZoomSpan>;
+	/**
+	 * The style layers before the merge. A layer the map reports that merges several (its metadata
+	 * `seavektra:mergedFrom`) is named for the one of them whose filter passes the feature.
+	 */
+	unmerged?: readonly StyleLayer[];
+}
+
+/**
+ * The style layer of a merged layer that draws a feature: the first of its members whose filter passes
+ * it, or else the first member. `undefined` for a layer that merges none.
+ */
+function memberOfMerged(
+	layer: StyleLayer,
+	feature: RenderedTileFeature,
+	unmergedById: ReadonlyMap<string, StyleLayer>
+): StyleLayer | undefined {
+	const from =
+		layer.metadata && (layer.metadata as Record<string, unknown>)['seavektra:mergedFrom'];
+	if (!Array.isArray(from)) return undefined;
+	const members = from
+		.map((id) => unmergedById.get(String(id)))
+		.filter((member): member is StyleLayer => member !== undefined);
+	const tileFeature: TileFeature = {
+		sourceLayer: feature.sourceLayer ?? '',
+		id: feature.id,
+		properties: feature.properties ?? {},
+	};
+	const type = feature.geometry ? filterGeometryType(feature.geometry.type) : undefined;
+	const verdict = (member: StyleLayer) =>
+		filterVerdict('filter' in member ? member.filter : undefined, tileFeature, type);
+	// A member the filter surely passes comes first; one it cannot be evaluated for is the fallback.
+	return (
+		members.find((member) => verdict(member) === true) ??
+		members.find((member) => verdict(member) === undefined) ??
+		members[0]
+	);
+}
+
+/**
+ * The zooms and fade of the layer that drew a feature. A merged layer's own range is that of its whole
+ * run, so a member is described by its own, within the range of the map layer that drew it: an online
+ * or fallback copy of the run covers only part of it.
+ */
+function summaryOf(drawn: StyleLayer, member: StyleLayer | undefined): LayerSummary {
+	const copy = summarizeLayer(drawn);
+	if (!member) return copy;
+	const own = summarizeLayer(member);
+	const summary: LayerSummary = { ...own };
+	const min = Math.max(own.min ?? 0, copy.min ?? 0);
+	const max = Math.min(own.max ?? Infinity, copy.max ?? Infinity);
+	if (min > 0) summary.min = min;
+	else delete summary.min;
+	if (max < Infinity) summary.max = max;
+	else delete summary.max;
+	return summary;
 }
 
 /** Everything a click at `point` hits, drawn or not, by tile layer. */
@@ -507,6 +572,7 @@ export function inspectClick(
 ): InspectClick {
 	const zoom = map.getZoom();
 	const byId = new Map(context.current.map((layer) => [layer.id, layer]));
+	const unmergedById = new Map((context.unmerged ?? []).map((layer) => [layer.id, layer]));
 
 	// The drawn features within the same few pixels the tiles are searched in, so that a line the
 	// click falls next to counts as drawn there, not as missing.
@@ -514,10 +580,23 @@ export function inspectClick(
 		[point.x - r, point.y - r],
 		[point.x + r, point.y + r],
 	];
-	const rendered = map.queryRenderedFeatures(box(HIT_TOLERANCE)).map((feature) => {
+	const rendered = map.queryRenderedFeatures(box(HIT_TOLERANCE)).map((found) => {
+		const style = byId.get(found.layer.id);
+		// A merged layer is reported under the first member's id: name the member that drew the feature,
+		// keeping the suffix of an online or fallback copy.
+		const member = style ? memberOfMerged(style, found, unmergedById) : undefined;
+		const feature = member
+			? {
+					...found,
+					layer: {
+						...found.layer,
+						id: member.id + found.layer.id.slice(offlineLayerId(found.layer.id).length),
+					},
+				}
+			: found;
 		const [layer] = describeFeatures([feature], context.indexes);
-		const style = byId.get(layer.id);
-		const summary = style ? summarizeLayer(style) : undefined;
+		const summary = style ? summaryOf(style, member) : undefined;
+		const filterSource = member ?? style;
 		return {
 			feature: {
 				sourceLayer: feature.sourceLayer ?? '',
@@ -530,7 +609,7 @@ export function inspectClick(
 				min: summary?.min,
 				max: summary?.max,
 				fade: summary?.fade,
-				filter: style && 'filter' in style ? style.filter : undefined,
+				filter: filterSource && 'filter' in filterSource ? filterSource.filter : undefined,
 			},
 		};
 	});
@@ -581,7 +660,7 @@ export function inspectClick(
 					feature,
 					filterGeometryType(found.geometry.type),
 					zoom,
-					context.current,
+					context.unmerged ?? context.current,
 					context.full,
 					(id) => groupOf(context.indexes.groups, id)
 				);

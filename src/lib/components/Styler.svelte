@@ -113,6 +113,8 @@
 		stylesOfParams,
 	} from '../transfer/layer_params';
 	import InspectPanel from './InspectPanel.svelte';
+	import type { MergeReport } from '../style/merge_layers';
+	import { mapLayerId, mergeIndex } from '../style/merge_report';
 	import { inspectClick, type InspectableMap, type InspectClick } from '../style/inspect_tiles';
 	import ImportDialog from './ImportDialog.svelte';
 
@@ -361,6 +363,8 @@
 	let roleState = $state.raw<RoleStatus | undefined>();
 	/** The warnings of the Layers panel's styles on the map, with or without online tiles. */
 	let styleWarnings = $state.raw<RoleWarning[]>([]);
+	/** What the merge of layers did to the style on the map; none while no layer is set to merge. */
+	let mergeReport = $state.raw<MergeReport | undefined>();
 	/**
 	 * The zoom range each layer group has as the library builds it, shown where no range is set. It
 	 * depends on the tiles' schema, not on colours or labels, so it is read off a default style.
@@ -446,6 +450,8 @@
 	 * tiles: what the panel's fields show where nothing is set.
 	 */
 	let themeLayers = $state.raw<StyleSpecification['layers'] | undefined>();
+	/** The layers with the Layers panel's styles applied, before the merge: what the warnings read. */
+	let unmergedLayers = $state.raw<StyleSpecification['layers'] | undefined>();
 	let tileZooms = $derived(vectorTileJSON ? tileLayerZooms(vectorTileJSON) : {});
 
 	function setBaseStyle(key: StyleKey, hashConfig?: Record<string, unknown> | null) {
@@ -477,6 +483,10 @@
 				warnings?: RoleWarning[];
 				/** The vector style's layers before the Layers panel's styles and the online tiles. */
 				themeLayers?: StyleSpecification['layers'];
+				/** The layers before the merge, for the warnings about layers' filters. */
+				unmergedLayers?: StyleSpecification['layers'];
+				/** What the merge of layers did. */
+				merge?: MergeReport;
 		  }
 		| undefined {
 		const styleKey = currentStyleKey;
@@ -513,7 +523,7 @@
 		// A bound styler waits for its mapping, which waits for the tiles.
 		const mapping = basemapMapping;
 		if (basemap && !mapping) return undefined;
-		const { style, themeLayers, roles, warnings } = buildStylerVectorStyle({
+		const { style, themeLayers, unmergedLayers, roles, warnings, merge } = buildStylerVectorStyle({
 			styleKey,
 			state,
 			assets: sourceConfig.assets,
@@ -532,6 +542,8 @@
 			roles,
 			warnings,
 			themeLayers,
+			unmergedLayers,
+			merge,
 		};
 	}
 
@@ -583,8 +595,8 @@
 		basemapMapping
 			? basemapWarnings(
 					basemapMapping,
-					styleLayers
-						? ({ version: 8, sources: {}, layers: styleLayers } as StyleSpecification)
+					unmergedLayers
+						? ({ version: 8, sources: {}, layers: unmergedLayers } as StyleSpecification)
 						: undefined,
 					vectorTileJSON
 				)
@@ -610,8 +622,10 @@
 			rendered = next.rendered;
 			styleLayers = next.rendered.styleKey === 'satellite' ? undefined : next.style.layers;
 			themeLayers = next.themeLayers;
+			unmergedLayers = next.unmergedLayers;
 			roleState = next.roles;
 			styleWarnings = next.warnings ?? [];
+			mergeReport = next.merge;
 			hashManager?.setConfig(minimal);
 		});
 	});
@@ -710,14 +724,22 @@
 		};
 	});
 
-	/** Style layers the inspector has switched off on the map, to see what the others paint. */
+	let mergedLayers = $derived(mergeIndex(mergeReport));
+
+	/**
+	 * The map layers the inspector has switched off, to see what the others paint. A style layer merged
+	 * into a run is switched off with the run's map layer, so every member of a run shares one entry.
+	 */
 	const hiddenStyleLayers = new SvelteSet<string>();
 
+	const isStyleLayerHidden = (id: string) => hiddenStyleLayers.has(mapLayerId(mergedLayers, id));
+
 	function toggleStyleLayer(id: string) {
-		const hide = !hiddenStyleLayers.has(id);
-		setStyleLayerShown(map, id, !hide);
-		if (hide) hiddenStyleLayers.add(id);
-		else hiddenStyleLayers.delete(id);
+		const mapId = mapLayerId(mergedLayers, id);
+		const hide = !hiddenStyleLayers.has(mapId);
+		setStyleLayerShown(map, mapId, !hide);
+		if (hide) hiddenStyleLayers.add(mapId);
+		else hiddenStyleLayers.delete(mapId);
 	}
 
 	/** Back to the style as built: every switched-off layer on again, no outline. */
@@ -749,6 +771,7 @@
 				{
 					indexes,
 					current: styleLayers ?? [],
+					unmerged: mergeReport ? unmergedLayers : undefined,
 					// TODO: a basemap mapping's new layers are not in the theme's style, so what the tiles
 					// hold for them shows as not drawn while they are hidden.
 					full: defaultVectorStyle?.layers ?? [],
@@ -1282,6 +1305,8 @@
 				rolesShown={sourceConfig.online !== undefined && roleState !== undefined}
 				{roleState}
 				{styleWarnings}
+				{mergeReport}
+				{unmergedLayers}
 				bind:overChart
 				bind:colorRelief
 				bind:hillshadeZooms
@@ -1334,7 +1359,7 @@
 		layers={inspectTargets.layers}
 		layerDefaults={inspectTargets.layerDefaults}
 		layerGroups={inspectTargets.layerGroups}
-		{hiddenStyleLayers}
+		{isStyleLayerHidden}
 		ontogglestylelayer={toggleStyleLayer}
 		onhighlight={(geometry) => highlightGeometry(map, geometry)}
 		onclose={() => {
