@@ -345,17 +345,38 @@ export interface MergedRun {
 	members: string[];
 }
 
+/**
+ * Why a layer stayed as it was: 'dashed' (a dash pattern cannot vary per feature), 'layout' or 'paint'
+ * (a property that cannot vary per feature differs from a neighbour's; `key` names it), 'role' (the
+ * source role or chart side differs), 'overlap' (it may draw the same features as a neighbour),
+ * 'outline' (fill-outline-color set on one only), 'alone' (nothing to merge with), 'unmergeable' (a
+ * layer that can never merge) and 'run' (a run of neighbours that could not be built).
+ */
+export type KeptApartKind =
+	'dashed' | 'layout' | 'role' | 'overlap' | 'outline' | 'paint' | 'alone' | 'unmergeable' | 'run';
+
 export interface KeptApart {
 	id: string;
+	/** The reason in words. */
 	reason: string;
+	kind: KeptApartKind;
+	/** The layout or paint key that differs, for 'layout' and 'paint'. */
+	key?: string;
 }
 
-export interface MergeResult {
-	style: StyleSpecification;
+/** Why a layer stayed apart, without the layer. */
+type Why = Omit<KeptApart, 'id'>;
+
+/** What a merge did, apart from the style. */
+export interface MergeReport {
 	/** The runs of two or more layers that became one layer each, under the first member's id. */
 	runs: MergedRun[];
 	/** The eligible layers that stayed as they were, with why. */
 	keptApart: KeptApart[];
+}
+
+export interface MergeResult extends MergeReport {
+	style: StyleSpecification;
 }
 
 /** Why `layer` cannot join `neighbour`, a layer next to it on the same source, tile layer and type. */
@@ -363,21 +384,30 @@ function reasonAgainst(
 	layer: AnyLayer,
 	neighbour: AnyLayer,
 	key: (l: Layer) => string
-): string | undefined {
+): Why | undefined {
 	const id = neighbour.id;
 	const layout = differing(layer, neighbour, 'layout');
-	if (layout !== undefined) return `${layout} differs from ${id}`;
+	if (layout !== undefined)
+		return { kind: 'layout', key: layout, reason: `${layout} differs from ${id}` };
 	const paint = differing(layer, neighbour, 'paint');
-	if (paint === 'line-dasharray') return 'dashed line';
-	if (key(layer) !== key(neighbour)) return `different source role or chart side from ${id}`;
+	if (paint === 'line-dasharray') return { kind: 'dashed', reason: 'dashed line' };
+	if (key(layer) !== key(neighbour))
+		return { kind: 'role', reason: `different source role or chart side from ${id}` };
 	if (!provablyDisjoint(layer.filter, neighbour.filter))
-		return `may draw the same features as ${id}`;
+		return { kind: 'overlap', reason: `may draw the same features as ${id}` };
 	if (setsOutline(layer) !== setsOutline(neighbour)) {
 		const [set, unset] = setsOutline(layer) ? [layer, neighbour] : [neighbour, layer];
-		return `fill-outline-color is set on ${set.id} but not on ${unset.id}`;
+		return {
+			kind: 'outline',
+			reason: `fill-outline-color is set on ${set.id} but not on ${unset.id}`,
+		};
 	}
 	if (paint !== undefined)
-		return `${paint} differs and MapLibre Native iOS cannot vary it per feature`;
+		return {
+			kind: 'paint',
+			key: paint,
+			reason: `${paint} differs and MapLibre Native iOS cannot vary it per feature`,
+		};
 	return undefined;
 }
 
@@ -430,7 +460,7 @@ export function mergeStyleLayers(
 	flush();
 
 	const keptApart: KeptApart[] = [];
-	const keepApart = (layer: AnyLayer, reason: string) => keptApart.push({ id: layer.id, reason });
+	const keepApart = (layer: AnyLayer, why: Why) => keptApart.push({ id: layer.id, ...why });
 	const sameTiles = (a: AnyLayer, b: AnyLayer | undefined): b is AnyLayer =>
 		canMerge(b) &&
 		b.type === a.type &&
@@ -446,19 +476,25 @@ export function mergeStyleLayers(
 			if (!eligible(layer.id)) continue;
 			const fixed = unmergeable(layer);
 			if (fixed !== undefined) {
-				keepApart(layer, fixed);
+				keepApart(layer, { kind: 'unmergeable', reason: fixed });
 				continue;
 			}
 			const i = all.indexOf(layer);
 			const neighbours = [all[i - 1], all[i + 1]].filter((n) => sameTiles(layer, n)) as AnyLayer[];
-			const reason =
+			const against = neighbours
+				.map((n) => reasonAgainst(layer, n, key))
+				.find((x) => x !== undefined);
+			const why: Why =
 				neighbours.length === 0
-					? 'nothing next to it to merge with'
-					: (neighbours.map((n) => reasonAgainst(layer, n, key)).find((x) => x !== undefined) ??
+					? { kind: 'alone', reason: 'nothing next to it to merge with' }
+					: (against ??
 						(conflicts.has(layer.id)
-							? `may draw the same features as ${conflicts.get(layer.id)}`
-							: `cannot merge with ${neighbours[0].id}`));
-			keepApart(layer, reason);
+							? {
+									kind: 'overlap',
+									reason: `may draw the same features as ${conflicts.get(layer.id)}`,
+								}
+							: { kind: 'alone', reason: `cannot merge with ${neighbours[0].id}` }));
+			keepApart(layer, why);
 			continue;
 		}
 		const result = mergeRun(r);
@@ -467,7 +503,7 @@ export function mergeStyleLayers(
 			merged.push({ id: result.layer.id, members: r.map((l) => l.id) });
 		} else {
 			layers.push(...r);
-			for (const l of r) keepApart(l, result.reason);
+			for (const l of r) keepApart(l, { kind: 'run', reason: result.reason });
 		}
 	}
 	return { style: { ...style, layers }, runs: merged, keptApart };

@@ -20,7 +20,7 @@ import { splitByZoom } from './online';
 import { baseMapSourceId } from './base_map_source';
 import { roleStatus, type RoleStatus } from './role_status';
 import { effectiveRole, fadeWarnings, rolesByLayer, type RoleWarning } from './roles';
-import { mergeStyleLayers, type KeptApart, type MergedRun } from './merge_layers';
+import { mergeStyleLayers, type MergeReport } from './merge_layers';
 import { applyLayerStyles } from './apply_layer_styles';
 import {
 	isEmptyLayerStyles,
@@ -85,7 +85,7 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 	roles?: RoleStatus;
 	warnings: RoleWarning[];
 	/** What the merge of layers did; left out when no layer is set to merge, and with colour probes. */
-	merge?: { runs: MergedRun[]; keptApart: KeptApart[] };
+	merge?: MergeReport;
 } {
 	const { styleKey, state, assets, sources, groups, mapping, online, settings, probeColors } =
 		inputs;
@@ -122,7 +122,7 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 		return result;
 	};
 	let zoomed = styled;
-	let merge: { runs: MergedRun[]; keptApart: KeptApart[] } | undefined;
+	let merge: MergeReport | undefined;
 	if (!probeColors && styled.layers.some((layer) => eligible(layer.id))) {
 		const overIds = overChartIds(styled.layers, settings.overChart, groups);
 		const mergeRole = (layer: StyleSpecification['layers'][number]) =>

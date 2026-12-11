@@ -203,6 +203,7 @@ describe('buildStylerVectorStyle merging layers', () => {
 		expect(merge?.runs).toEqual([]);
 		expect(merge?.keptApart).toContainEqual({
 			id: 'land-b',
+			kind: 'role',
 			reason: expect.stringContaining('source role'),
 		});
 		expect(ids(style)).toEqual(expect.arrayContaining(['land-a', 'land-b-online']));
@@ -218,6 +219,7 @@ describe('buildStylerVectorStyle merging layers', () => {
 		expect(merge?.runs).toEqual([]);
 		expect(merge?.keptApart).toContainEqual({
 			id: 'land-b',
+			kind: 'role',
 			reason: expect.stringContaining('chart side'),
 		});
 	});

@@ -136,9 +136,9 @@ describe('mergeStyleLayers', () => {
 		);
 		expect(ids(result.style)).toEqual(['a', 'mid', 'b']);
 		expect(result.keptApart).toEqual([
-			{ id: 'a', reason: 'nothing next to it to merge with' },
-			{ id: 'mid', reason: 'hidden' },
-			{ id: 'b', reason: 'nothing next to it to merge with' },
+			{ id: 'a', kind: 'alone', reason: 'nothing next to it to merge with' },
+			{ id: 'mid', kind: 'unmergeable', reason: 'hidden' },
+			{ id: 'b', kind: 'alone', reason: 'nothing next to it to merge with' },
 		]);
 	});
 
@@ -147,8 +147,8 @@ describe('mergeStyleLayers', () => {
 		(sorted as unknown as Merged).layout = { 'line-sort-key': 2 };
 		const result = mergeStyleLayers(styleOf(sorted, line('b', ['==', 'kind', 'y'])), all);
 		expect(result.keptApart).toEqual([
-			{ id: 'a', reason: 'has its own line-sort-key' },
-			{ id: 'b', reason: 'nothing next to it to merge with' },
+			{ id: 'a', kind: 'unmergeable', reason: 'has its own line-sort-key' },
+			{ id: 'b', kind: 'alone', reason: 'nothing next to it to merge with' },
 		]);
 	});
 
@@ -162,15 +162,20 @@ describe('mergeStyleLayers', () => {
 		);
 		expect(result.runs).toEqual([]);
 		expect(result.keptApart).toEqual([
-			{ id: 'solid', reason: 'dashed line' },
-			{ id: 'dashed', reason: 'dashed line' },
+			{ id: 'solid', kind: 'dashed', reason: 'dashed line' },
+			{ id: 'dashed', kind: 'dashed', reason: 'dashed line' },
 		]);
 	});
 
 	it('keeps layers apart whose layout differs', () => {
 		const round = { ...line('a', ['==', 'kind', 'x']), layout: { 'line-cap': 'round' } } as Layer;
 		const result = mergeStyleLayers(styleOf(round, line('b', ['==', 'kind', 'y'])), all);
-		expect(result.keptApart[0]).toEqual({ id: 'a', reason: 'line-cap differs from b' });
+		expect(result.keptApart[0]).toEqual({
+			id: 'a',
+			kind: 'layout',
+			key: 'line-cap',
+			reason: 'line-cap differs from b',
+		});
 	});
 
 	it('keeps layers apart whose filters may overlap', () => {
@@ -180,8 +185,8 @@ describe('mergeStyleLayers', () => {
 		);
 		expect(ids(result.style)).toEqual(['a', 'b']);
 		expect(result.keptApart).toEqual([
-			{ id: 'a', reason: 'may draw the same features as b' },
-			{ id: 'b', reason: 'may draw the same features as a' },
+			{ id: 'a', kind: 'overlap', reason: 'may draw the same features as b' },
+			{ id: 'b', kind: 'overlap', reason: 'may draw the same features as a' },
 		]);
 	});
 
@@ -191,7 +196,10 @@ describe('mergeStyleLayers', () => {
 			all,
 			(l) => l.id
 		);
-		expect(result.keptApart[0].reason).toBe('different source role or chart side from b');
+		expect(result.keptApart[0]).toMatchObject({
+			kind: 'role',
+			reason: 'different source role or chart side from b',
+		});
 	});
 
 	it('keeps layers apart on different tile layers', () => {
@@ -201,6 +209,7 @@ describe('mergeStyleLayers', () => {
 			'nothing next to it to merge with',
 			'nothing next to it to merge with',
 		]);
+		expect(result.keptApart.map((k) => k.kind)).toEqual(['alone', 'alone']);
 	});
 
 	it('starts a new run when a layer overlaps an earlier member but not the last', () => {
@@ -213,7 +222,9 @@ describe('mergeStyleLayers', () => {
 			all
 		);
 		expect(result.runs).toEqual([{ id: 'a', members: ['a', 'b'] }]);
-		expect(result.keptApart).toEqual([{ id: 'c', reason: 'may draw the same features as a' }]);
+		expect(result.keptApart).toEqual([
+			{ id: 'c', kind: 'overlap', reason: 'may draw the same features as a' },
+		]);
 	});
 
 	it('keeps every member apart when the run cannot be merged', () => {
@@ -226,6 +237,7 @@ describe('mergeStyleLayers', () => {
 		);
 		expect(ids(result.style)).toEqual(['a', 'b']);
 		expect(result.keptApart).toHaveLength(2);
+		expect(result.keptApart[0].kind).toBe('run');
 		expect(result.keptApart[0].reason).toContain('fractional zoom');
 		expect(result.keptApart[1].reason).toBe(result.keptApart[0].reason);
 	});
@@ -234,13 +246,17 @@ describe('mergeStyleLayers', () => {
 		const symbol = { id: 's', type: 'symbol', source: 'osm', 'source-layer': 'streets' } as Layer;
 		const result = mergeStyleLayers(styleOf(symbol), all);
 		expect(ids(result.style)).toEqual(['s']);
-		expect(result.keptApart).toEqual([{ id: 's', reason: 'not a line or fill layer' }]);
+		expect(result.keptApart).toEqual([
+			{ id: 's', kind: 'unmergeable', reason: 'not a line or fill layer' },
+		]);
 	});
 
 	it('names a line or fill layer without a tile layer', () => {
 		const bare = { id: 'f', type: 'fill', source: 'osm' } as Layer;
 		const result = mergeStyleLayers(styleOf(bare), all);
-		expect(result.keptApart).toEqual([{ id: 'f', reason: 'not on a tile layer' }]);
+		expect(result.keptApart).toEqual([
+			{ id: 'f', kind: 'unmergeable', reason: 'not on a tile layer' },
+		]);
 	});
 
 	it('treats default and absent layout and paint values alike', () => {
@@ -256,6 +272,8 @@ describe('mergeStyleLayers', () => {
 		const odd = line('b', ['==', 'kind', 'y']);
 		(odd as unknown as Merged).paint = { 'line-color': '#000', 'line-translate': [1, 1] };
 		const result = mergeStyleLayers(styleOf(line('a', ['==', 'kind', 'x']), odd), all);
+		expect(result.keptApart[0].kind).toBe('paint');
+		expect(result.keptApart[0].key).toBe('line-translate');
 		expect(result.keptApart[0].reason).toBe(
 			'line-translate differs and MapLibre Native iOS cannot vary it per feature'
 		);
@@ -403,6 +421,7 @@ describe('mergeStyleLayers', () => {
 				all
 			);
 			expect(result.runs).toEqual([]);
+			expect(result.keptApart.map((k) => k.kind)).toEqual(['outline', 'outline']);
 			expect(result.keptApart.map((k) => k.reason)).toEqual([
 				'fill-outline-color is set on a but not on b',
 				'fill-outline-color is set on a but not on b',
