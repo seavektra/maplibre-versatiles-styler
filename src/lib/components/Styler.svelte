@@ -1339,6 +1339,7 @@
 		style={exportStyle}
 		code={exportCode}
 		targets={codeTargets(currentStyleKey, schema)}
+		basemapName={basemap?.name}
 		onclose={() => (exportOpen = false)}
 	/>
 {/if}

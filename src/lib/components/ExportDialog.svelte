@@ -2,7 +2,7 @@
 	import type { StyleSpecification } from 'maplibre-gl';
 	import Modal from './Modal.svelte';
 	import CodeBlock from './CodeBlock.svelte';
-	import { downloadStyle, styleJson, type JsonFormat } from '../transfer/export';
+	import { downloadStyle, styleFileName, styleJson, type JsonFormat } from '../transfer/export';
 	import { APP_ELEVATION_URL, APP_SOURCE_URL, appStyle } from '../transfer/app_style';
 	import { onlineSplit } from '../style/online';
 	import { DOCS } from '../transfer/docs';
@@ -11,6 +11,7 @@
 		style,
 		code,
 		targets = ['npm', 'browser'],
+		basemapName,
 		onclose,
 	}: {
 		/** The style as built, or `undefined` while a TileJSON it needs is still loading. */
@@ -19,6 +20,8 @@
 		code: (target: 'npm' | 'browser') => string;
 		/** Where the snippet can run: a style for tiles of another schema has no form for an HTML page. */
 		targets?: readonly ('npm' | 'browser')[];
+		/** The name of the basemap the styler is bound to, which names the downloaded file. */
+		basemapName?: string;
 		onclose: () => void;
 	} = $props();
 
@@ -45,7 +48,7 @@
 	let output = $derived(style && audience === 'app' ? appStyle(style) : style);
 	/** Where the style switches from the archive to online tiles, if it does. */
 	let online = $derived(style ? onlineSplit(style) : undefined);
-	let filename = $derived(audience === 'app' ? 'app-style.json' : 'style.json');
+	let filename = $derived(styleFileName(audience, basemapName));
 	let json = $derived(tab === 'json' && output ? styleJson(output, format) : '');
 	// The choice is the user's as long as the style has that form.
 	let usedTarget = $derived(targets.includes(target) ? target : targets[0]);

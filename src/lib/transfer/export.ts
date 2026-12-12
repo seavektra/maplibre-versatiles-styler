@@ -44,6 +44,22 @@ export function downloadText(text: string, filename: string, type = 'application
 	URL.revokeObjectURL(url);
 }
 
+/**
+ * The file name a style.json downloads under: named after the basemap the styler is bound to
+ * (`US West` → `us-west-style.json`), `style.json` otherwise. The SeaVektra app's form is the plain
+ * name; the form for any MapLibre page gets `-web`.
+ */
+export function styleFileName(audience: 'web' | 'app', basemapName?: string): string {
+	const slug = (basemapName ?? '')
+		.normalize('NFKD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+|-+$/g, '');
+	if (!slug) return audience === 'app' ? 'app-style.json' : 'style.json';
+	return audience === 'app' ? `${slug}-style.json` : `${slug}-web-style.json`;
+}
+
 export function downloadStyle(
 	style: StyleSpecification,
 	format: JsonFormat = 'pretty',
