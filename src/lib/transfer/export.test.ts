@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { byteLength, copyText, downloadStyle, downloadText, formatSize, styleJson } from './export';
+import { byteLength, copyText, downloadStyle, downloadText, formatSize, styleFileName, styleJson } from './export';
 import type { StyleSpecification } from 'maplibre-gl';
 import { vectorExportStyle, type StylerSettings } from '../style/pipeline';
 import { emptyLayerStyles, type LayerStyles } from '../style/layer_styles';
@@ -150,5 +150,22 @@ describe('vectorExportStyle: the layer styles record', () => {
 
 	it('records nothing when no layer is styled', () => {
 		expect(exported(emptyLayerStyles())).not.toHaveProperty('seavektra:layerStyles');
+	});
+});
+
+describe('styleFileName', () => {
+	it('names the file after the basemap', () => {
+		expect(styleFileName('app', 'US West')).toBe('us-west-style.json');
+		expect(styleFileName('web', 'US West')).toBe('us-west-web-style.json');
+	});
+
+	it('drops accents and anything but letters and digits', () => {
+		expect(styleFileName('app', '  Free (grey) – Zürich ')).toBe('free-grey-zurich-style.json');
+	});
+
+	it('keeps the generic names without a basemap', () => {
+		expect(styleFileName('app')).toBe('app-style.json');
+		expect(styleFileName('web')).toBe('style.json');
+		expect(styleFileName('app', '—')).toBe('app-style.json');
 	});
 });

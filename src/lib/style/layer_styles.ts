@@ -28,6 +28,11 @@ export interface GroupStyle {
 	fadeIn?: FadeSpec;
 	fadeOut?: FadeSpec;
 	role?: SourceRole;
+	/**
+	 * Whether the group's style layers may be drawn as fewer map layers where the map looks the same
+	 * (see `merge_layers.ts`). A layer sets `false` to be drawn on its own. Left out everywhere: off.
+	 */
+	merge?: boolean;
 }
 
 /** What a single style layer sets: everything a group does, and the layer's own paint. */
@@ -103,6 +108,7 @@ function parseGroupStyle(value: unknown): GroupStyle | undefined {
 		const role = parseLayerRoles({ role: value.role }).role;
 		if (role) style.role = role;
 	}
+	if (typeof value.merge === 'boolean') style.merge = value.merge;
 	return Object.keys(style).length > 0 ? style : undefined;
 }
 

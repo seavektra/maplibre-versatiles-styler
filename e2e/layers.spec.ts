@@ -256,6 +256,52 @@ test.describe('layers', () => {
 		await expect.poll(() => page.url()).not.toContain('styles=');
 	});
 
+	test('Merge layers draws a group as fewer map layers and says how many', async ({ page }) => {
+		const layers = await openResidential(page);
+		const count = async () => (await getMapStyle(page)).layers.length;
+		const before = await count();
+		/** Whether the layer is drawn on its own: there, and not the first layer of a run. */
+		const drawnOnItsOwn = async (id: string) => {
+			const found = await layer(page, id);
+			return found !== undefined && found.metadata?.['seavektra:mergedFrom'] === undefined;
+		};
+		expect(await drawnOnItsOwn('street-minor')).toBe(true);
+
+		// Residential is a leaf group: the box on its own form merges only its own style layers.
+		const merge = row(groupBody(layers, 'Residential'), 'Merge layers').first();
+		await merge.locator('input[type="checkbox"]').check();
+		await expect(merge).toHaveClass(/modified/);
+		await expect(merge.locator('button.reset')).toBeEnabled();
+		await expect.poll(count).toBeLessThan(before);
+		// Merged away (no layer of its own) or the first of its run (it carries its members).
+		await expect.poll(() => drawnOnItsOwn('street-minor')).toBe(false);
+		await expect(groupBody(layers, 'Residential').locator('.merge-summary').first()).toContainText(
+			/Draws \d+ style layers as \d+\./
+		);
+
+		// The group's ⓘ lists every style layer, with the run each is merged into.
+		await layers.getByRole('button', { name: 'About Residential' }).click();
+		const tip = page.getByRole('tooltip');
+		await expect(tip.locator('.group-info-caption')).toContainText('Merge layers is on');
+		await expect(tip.locator('th', { hasText: 'Merged into' })).toBeVisible();
+		await expect(tip.locator('td.merged-into').first()).not.toHaveText('');
+		await page.keyboard.press('Escape');
+		await expect(tip).toHaveCount(0);
+
+		// A layer opts out: its form says it is drawn on its own.
+		await row(layers, 'street-minor').locator('button.expander').click();
+		const own = row(layerForm(layers, 'street-minor'), 'Merge layers');
+		await expect(own.locator('.note')).toHaveText('from Roads › Streets › Residential');
+		await own.locator('input[type="checkbox"]').uncheck();
+		await expect(layerForm(layers, 'street-minor').locator('.merge-summary')).toContainText(
+			'Drawn on its own. The other Residential layers still merge'
+		);
+		// Not stored as a value equal to the group's, but as its own: it can be reset.
+		await expect(own).toHaveClass(/modified/);
+		await expect(own.locator('button.reset')).toBeEnabled();
+		await expect.poll(() => drawnOnItsOwn('street-minor')).toBe(true);
+	});
+
 	test('3D buildings extrude the buildings', async ({ page }) => {
 		const layers = section(page, 'Layers');
 		await layers.locator('summary').click();

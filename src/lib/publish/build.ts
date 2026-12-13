@@ -204,6 +204,7 @@ export function buildBasemapStyleFrom(
 
 	const {
 		style,
+		unmergedLayers,
 		roles,
 		warnings: styleWarnings,
 	} = buildStylerVectorStyle({
@@ -218,7 +219,8 @@ export function buildBasemapStyleFrom(
 			: {}),
 		settings: read.settings,
 	});
-	warnings.push(...basemapWarnings(mapping, style, vector));
+	// The warnings read the layers before the merge, whose filters the merged layers lose.
+	warnings.push(...basemapWarnings(mapping, { ...style, layers: unmergedLayers }, vector));
 	warnings.push(...warningMessages([...(roles?.warnings ?? []), ...styleWarnings]));
 
 	const parsed = parseLayerMapping(mappingValue).mapping;

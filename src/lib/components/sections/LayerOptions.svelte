@@ -29,6 +29,8 @@
 	} from '../../style/zooms';
 	import type { StyleSpecification } from 'maplibre-gl';
 	import type { RoleWarning } from '../../style/roles';
+	import type { MergeReport } from '../../style/merge_layers';
+	import { groupRowSummaries, mergeIndex, mergeOfGroup } from '../../style/merge_report';
 	import {
 		resolveGroupStyle,
 		resolveLayerStyle,
@@ -65,6 +67,8 @@
 		rolesShown = false,
 		roleState,
 		styleWarnings = [],
+		mergeReport,
+		unmergedLayers,
 		overChart = $bindable(),
 		labels,
 		newLayers = [],
@@ -94,6 +98,13 @@
 		roleState?: RoleStatus;
 		/** The warnings of the styles set here (the fades not applied), with or without online tiles. */
 		styleWarnings?: RoleWarning[];
+		/** What the merge of layers did to the style on the map; left out while no layer is set to merge. */
+		mergeReport?: MergeReport;
+		/**
+		 * The layers before the merge: a group's ⓘ and its layer rows list these, as the style on the map
+		 * has no layer for a style layer merged into another.
+		 */
+		unmergedLayers?: StyleSpecification['layers'];
 		/** The groups drawn over the chart; left out, the groups have no Over chart checkbox. */
 		overChart?: string[];
 		/** Names of groups by path, over the styler's own: a basemap's layer mapping sets them. */
@@ -235,7 +246,7 @@
 	/** Each style layer of the map by its ID; for a layer split into copies, the offline one. */
 	let layersById = $derived.by(() => {
 		const byId: Record<string, StyleSpecification['layers'][number]> = {};
-		for (const layer of styleLayers ?? []) {
+		for (const layer of (mergeReport && unmergedLayers) || styleLayers || []) {
 			const id = offlineLayerId(layer.id);
 			if (layer.id === id || !hasLayer(byId, id)) byId[id] = layer;
 		}
@@ -253,6 +264,26 @@
 	/** Whether a style layer has a style of its own, or, for one a basemap adds, paint of its own. */
 	const layerSet = (layerId: string) =>
 		styles?.layers[layerId] !== undefined || layerPaint?.[layerId] !== undefined;
+
+	/** The run each merged style layer is in, and why each eligible layer that is not merged is not. */
+	let mergeIdx = $derived(mergeIndex(mergeReport));
+
+	/** What the merge did to a group's style layers, worked out once per group. */
+	let mergeByGroup = $derived.by(() => {
+		const index = mergeIdx;
+		const groups = layerGroups;
+		// A cache of this derived value, rebuilt with it: nothing reads it reactively.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const cache = new Map<string, ReturnType<typeof mergeOfGroup>>();
+		return (id: string) => {
+			let result = cache.get(id);
+			if (!result) {
+				result = mergeOfGroup(index, layerIdsOfGroup(groups, id));
+				cache.set(id, result);
+			}
+			return result;
+		};
+	});
 
 	/**
 	 * The style layers of a leaf group, from the group map rather than the style alone: a hidden layer
@@ -296,6 +327,22 @@
 			}
 			defaultValue={DEFAULT_OVER_CHART.includes(id)}
 		/>
+	{/if}
+	{@const merged = mergeReport ? mergeByGroup(id) : undefined}
+	{#if merged && merged.layers > 0}
+		<div class="entry">
+			<p class="merge-summary">
+				Draws <strong>{merged.layers}</strong> style layers as
+				<strong>{merged.drawn}</strong>.{merged.kept > 0
+					? ` ${merged.kept} kept apart, see ⓘ.`
+					: ''}
+			</p>
+		</div>
+		{#each merged.notes as [note, ids] (note)}
+			<div class="entry">
+				<p class="warning" role="note">ⓘ Kept apart, {note}: {ids.join(', ')}</p>
+			</div>
+		{/each}
 	{/if}
 	{@const warnings = [...(rolesShown && roleState ? roleState.warnings : []), ...styleWarnings]}
 	{#if warnings.length > 0}
@@ -372,6 +419,7 @@
 		{#each ids as layerId (layerId)}
 			{@const key = `layer:${layerId}`}
 			{@const own = styles.layers[layerId]}
+			{@const group = inheritedOfLayer(layerId)}
 			{@const newLayer = layerPaint ? newLayers.find((layer) => layer.id === layerId) : undefined}
 			<InputVisibility
 				label={layerId}
@@ -407,6 +455,20 @@
 						{rolesShown}
 						{disabled}
 					/>
+					{#if own?.merge === false && group.style.merge === true}
+						{@const siblingsMerge = ids.some(
+							(other) => other !== layerId && mergeIdx.runOf.has(other)
+						)}
+						<div class="entry">
+							<p class="merge-summary">
+								Drawn on its own.{siblingsMerge
+									? ` The other ${originLabel(id).split(' › ').pop()} layers still merge`
+									: ''} (Merge layers from {group.origin.merge?.from === 'group'
+									? originLabel(group.origin.merge.path)
+									: 'its group'}).
+							</p>
+						</div>
+					{/if}
 				</div>
 			{/if}
 		{/each}
@@ -415,9 +477,23 @@
 
 <!-- What a group holds: each of its map layers, what it draws, its zooms and its fade. -->
 {#snippet groupInfo(id: string)}
+	<!--
+		With a merge, a layer merged into another keeps its row (with the -online and -fallback copies the
+		run has), next to the rows of the layers that were not merged.
+	-->
 	{@const summaries = styleLayers
-		? groupLayerSummaries({ layers: styleLayers }, layerGroups, id, offlineLayerId)
+		? mergeReport && unmergedLayers
+			? groupRowSummaries(
+					styleLayers,
+					unmergedLayers,
+					new Set(layerIdsOfGroup(layerGroups, id)),
+					mergeIdx
+				)
+			: groupLayerSummaries({ layers: styleLayers }, layerGroups, id, offlineLayerId)
 		: []}
+	{@const merged = mergeReport ? mergeByGroup(id) : undefined}
+	{@const mergeOrigin = styles ? resolveGroupStyle(styles, id) : undefined}
+	{@const into = merged && merged.layers > 0 ? mergeIdx : undefined}
 	{@const sources = rolesShown ? roleState?.roles : undefined}
 	{@const all = layerPaint ? newLayersOf(id) : []}
 	{#if summaries.length === 0 && all.length === 0}
@@ -425,11 +501,21 @@
 	{:else if summaries.length === 0}
 		<span>No layers of this group are drawn.</span>
 	{:else}
+		{#if merged && into}
+			<p class="group-info-caption">
+				Merge layers is on{mergeOrigin?.style.merge && mergeOrigin.origin.merge?.from === 'group'
+					? ` (from ${originLabel(mergeOrigin.origin.merge.path)})`
+					: ' for some layers'}: <strong>{merged.layers}</strong> style layers are drawn as
+				<strong>{merged.drawn}</strong> map layers.
+			</p>
+		{/if}
 		<table class="group-info">
 			<thead
 				><tr
 					><th>Style layer</th><th>Tile layer: kinds</th><th>Zoom</th><th>Fade</th><th>Tiles</th
-					>{#if sources}<th>Source</th>{/if}<th title="Has a style or paint of its own">Set</th></tr
+					>{#if into}<th>Merged into</th>{/if}{#if sources}<th>Source</th>{/if}<th
+						title="Has a style or paint of its own">Set</th
+					></tr
 				></thead
 			>
 			<tbody>
@@ -441,7 +527,28 @@
 						<td>{layer.min ?? 0}–{layer.max ?? '∞'}</td>
 						<td>{layer.fade ? `${layer.fade[0]}→${layer.fade[1]}` : '—'}</td>
 						<td>{tiles ? `${tiles.min}–${tiles.max}` : '—'}</td>
-						{#if sources}<td>{sources[offlineLayerId(layer.id)] ?? '—'}</td>{/if}
+						{#if into}
+							{@const offline = offlineLayerId(layer.id)}
+							{@const run = into.runOf.get(offline)}
+							{@const apart = into.apart.get(offline)}
+							<td class={apart !== undefined ? 'kept-apart' : 'merged-into'}
+								>{run
+									? run.id === offline
+										? 'first of its run'
+										: run.id + layer.id.slice(offline.length)
+									: apart !== undefined
+										? `kept apart: ${apart.reason}`
+										: ''}</td
+							>
+						{/if}
+						{#if sources}
+							<!-- A layer merged into a run is drawn from the run's source. -->
+							<td
+								>{sources[
+									into?.runOf.get(offlineLayerId(layer.id))?.id ?? offlineLayerId(layer.id)
+								] ?? '—'}</td
+							>
+						{/if}
 						<td>{layerSet(offlineLayerId(layer.id)) ? '●' : ''}</td>
 					</tr>
 				{/each}

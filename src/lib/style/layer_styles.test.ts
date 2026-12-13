@@ -172,3 +172,29 @@ describe('auto roles', () => {
 		expect(resolveLayerStyle(styles, groups, 'x').style.role).toBe('offline');
 	});
 });
+
+describe('merge', () => {
+	it('is kept when it is a boolean and dropped otherwise', () => {
+		const parsed = parseLayerStyles({
+			groups: { roads: { merge: true }, water: { merge: 'yes' } },
+			layers: { 'street-trunk': { merge: false }, 'street-res': { merge: 1 } },
+		});
+		expect(parsed.groups).toEqual({ roads: { merge: true } });
+		expect(parsed.layers).toEqual({ 'street-trunk': { merge: false } });
+	});
+
+	it('is inherited from a parent group, and a layer can turn it off', () => {
+		const styles = parseLayerStyles({
+			groups: { roads: { merge: true } },
+			layers: { 'street-trunk': { merge: false } },
+		});
+		const sibling = resolveLayerStyle(styles, groups, 'street-trunk-bridge');
+		expect(sibling.style.merge).toBe(true);
+		expect(sibling.origin.merge).toEqual({ from: 'group', path: 'roads' });
+		const own = resolveLayerStyle(styles, groups, 'street-trunk');
+		expect(own.style.merge).toBe(false);
+		expect(own.origin.merge).toEqual({ from: 'layer' });
+		expect(resolveGroupStyle(styles, 'roads.streets').style.merge).toBe(true);
+		expect(resolveLayerStyle(styles, groups, 'water-ocean').style.merge).toBeUndefined();
+	});
+});

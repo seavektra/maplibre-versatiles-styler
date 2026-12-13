@@ -5,6 +5,7 @@ import {
 	drawnByTileLayer,
 	featureKey,
 	filterText,
+	inspectClick,
 	hitsPoint,
 	matchesFilter,
 	undrawnReason,
@@ -199,5 +200,91 @@ describe('filterText', () => {
 	it('reads the legacy syntax', () => {
 		expect(filterText(['==', '$type', 'Polygon'])).toBe('geometry = Polygon');
 		expect(filterText(['in', 'class', 'grass', 'wood'])).toBe('class in grass, wood');
+	});
+});
+
+describe('inspectClick with merged layers', () => {
+	const road = (id: string, kind: string) =>
+		({
+			id,
+			type: 'line',
+			source: 's',
+			'source-layer': 'streets',
+			filter: ['==', ['get', 'kind'], kind],
+		}) as StyleSpecification['layers'][number];
+	const unmerged = [road('street-a', 'a'), road('street-b', 'b'), road('street-c', 'c')];
+	const merged = {
+		id: 'street-a',
+		type: 'line',
+		source: 's',
+		'source-layer': 'streets',
+		filter: ['in', ['get', 'kind'], ['literal', ['a', 'b', 'c']]],
+		minzoom: 10,
+		metadata: { 'seavektra:mergedFrom': ['street-a', 'street-b', 'street-c'] },
+	} as StyleSpecification['layers'][number];
+
+	const click = (kind: string, id = 'street-a', unmergedLayers = unmerged, current = [merged]) =>
+		inspectClick(
+			{
+				queryRenderedFeatures: () => [
+					{
+						layer: { id, type: 'line' },
+						sourceLayer: 'streets',
+						properties: { kind },
+						geometry: { type: 'LineString', coordinates: [] },
+					},
+				],
+				querySourceFeatures: () => [],
+				project: () => ({ x: 0, y: 0 }),
+				getZoom: () => 12,
+			},
+			{ x: 0, y: 0 },
+			{ lng: 0, lat: 0 },
+			{
+				indexes: { groups: new Map(), topics: new Map(), colors: new Map() },
+				current,
+				full: [],
+				tileZooms: {},
+				unmerged: unmergedLayers,
+			}
+		).tileLayers[0].drawn[0].layers[0];
+
+	it('names the member whose filter passes the feature', () => {
+		const layer = click('b');
+		expect(layer.id).toBe('street-b');
+		expect(layer.filter).toEqual(['==', ['get', 'kind'], 'b']);
+	});
+
+	it('falls back to the first member', () => {
+		expect(click('other').id).toBe('street-a');
+	});
+
+	it('keeps the id of a layer that merges nothing', () => {
+		expect(click('b', 'street-a', []).id).toBe('street-a');
+	});
+
+	it('gives the member its own zooms, within those of the copy that drew it', () => {
+		const zoomed = [
+			{ ...road('street-a', 'a'), minzoom: 5, maxzoom: 12 },
+			{ ...road('street-b', 'b'), minzoom: 8 },
+		] as StyleSpecification['layers'];
+		const run = {
+			...merged,
+			minzoom: 5,
+			metadata: { 'seavektra:mergedFrom': ['street-a', 'street-b'] },
+		} as StyleSpecification['layers'][number];
+		const online = { ...run, id: 'street-a-online', minzoom: 9 };
+		const own = click('b', 'street-a', zoomed, [run]);
+		expect([own.id, own.min, own.max]).toEqual(['street-b', 8, undefined]);
+		const copy = click('a', 'street-a-online', zoomed, [online]);
+		expect([copy.id, copy.min, copy.max]).toEqual(['street-a-online', 9, 12]);
+	});
+
+	it('prefers a member the filter surely passes over one it cannot read', () => {
+		const odd = {
+			...road('street-a', 'a'),
+			filter: ['within', { type: 'Polygon', coordinates: [] }],
+		} as unknown as StyleSpecification['layers'][number];
+		expect(click('b', 'street-a', [odd, road('street-b', 'b')]).id).toBe('street-b');
 	});
 });

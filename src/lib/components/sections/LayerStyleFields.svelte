@@ -11,6 +11,7 @@
 
 <script lang="ts">
 	import type { StyleSpecification } from 'maplibre-gl';
+	import InputCheckbox from '../inputs/InputCheckbox.svelte';
 	import InputColor from '../inputs/InputColor.svelte';
 	import InputNumber from '../inputs/InputNumber.svelte';
 	import InputSegmented from '../inputs/InputSegmented.svelte';
@@ -395,4 +396,19 @@
 			/>
 		{/if}
 	{/if}
+{/if}
+{#if kind === 'group' || ['line', 'fill'].includes(themeLayer?.type ?? newLayer?.type ?? '')}
+	<InputCheckbox
+		label="Merge layers"
+		hint="Draw these style layers as fewer map layers where the map looks the same. The app draws fewer layers per tile."
+		note={style.merge !== undefined || inherited.origin.merge ? noteOf('merge') : undefined}
+		{disabled}
+		bind:value={
+			() => style.merge ?? inherited.style.merge ?? false,
+			// Equal to what is inherited, it is not stored: Reset and ticking it again both inherit.
+			(merge) => set('merge', merge === (inherited.style.merge ?? false) ? undefined : merge)
+		}
+		defaultValue={inherited.style.merge ?? false}
+		modified={style.merge !== undefined}
+	/>
 {/if}

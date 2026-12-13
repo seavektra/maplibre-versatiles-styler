@@ -30,7 +30,7 @@
 		layers,
 		layerDefaults,
 		layerGroups,
-		hiddenStyleLayers,
+		isStyleLayerHidden,
 		ontogglestylelayer,
 		onhighlight,
 		onclose,
@@ -48,8 +48,8 @@
 		layers?: ResolvedLayerGroups;
 		layerDefaults?: ResolvedLayerGroups;
 		layerGroups?: LayerGroupMap;
-		/** Style layers switched off on the map from the panel; only for viewing, never saved. */
-		hiddenStyleLayers: ReadonlySet<string>;
+		/** Whether a style layer is switched off on the map from the panel; only for viewing, never saved. */
+		isStyleLayerHidden: (id: string) => boolean;
 		ontogglestylelayer: (id: string) => void;
 		/** Outlines a feature on the map while the pointer is on it in the panel; `undefined` clears. */
 		onhighlight: (geometry: Geometry | undefined) => void;
@@ -263,7 +263,7 @@
 {/snippet}
 
 {#snippet styleLayer(layer: InspectedLayer)}
-	{@const hidden = hiddenStyleLayers.has(layer.id)}
+	{@const hidden = isStyleLayerHidden(layer.id)}
 	<div class="inspect-item" class:off={hidden}>
 		<p class="inspect-meta">
 			<button
