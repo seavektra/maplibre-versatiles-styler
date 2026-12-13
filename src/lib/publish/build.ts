@@ -144,16 +144,35 @@ export function basemapSourceConfig(
 }
 
 /**
- * The app style of a basemap from loaded tiles: what the bound styler shows for the same state,
- * built through the same pipeline, exported as its Export dialog does for the app.
+ * A basemap's style before its export: the mapping applied to the theme, the state the style is built
+ * from, what the styler's pipeline built, and the warnings so far. The build for Publish and its
+ * trace both start from here, so that what the trace shows is what Publish writes.
  */
-export function buildBasemapStyleFrom(
+export interface PreparedBasemapStyle {
+	schema: VectorSchema;
+	mapping: BasemapMapping;
+	/** The library's options, with the mapping's new groups and their settings. */
+	state: VectorState;
+	/**
+	 * The `DEFAULT_STYLE_KEY` theme's style with every group shown, before the mapping, as the mapping
+	 * uses it: its layers' own filters and their order, whatever theme the state chose.
+	 */
+	themeStyle: StyleSpecification;
+	/** What `buildStylerVectorStyle` built. */
+	built: ReturnType<typeof buildStylerVectorStyle>;
+	warnings: string[];
+}
+
+/**
+ * Builds a basemap's style from loaded tiles through the styler's pipeline, as the bound styler does
+ * for the same state and mapping, short of its export. Throws when the tileset could not be read.
+ */
+export function prepareBasemapStyle(
 	read: BasemapSettings,
 	mappingValue: unknown,
 	sourceConfig: SourceConfig,
-	tiles: BasemapTiles,
-	name: string
-): BuiltBasemapStyle {
+	tiles: BasemapTiles
+): PreparedBasemapStyle {
 	const warnings: string[] = [];
 	const vector = tiles.vector;
 	if (!vector)
@@ -202,12 +221,7 @@ export function buildBasemapStyleFrom(
 		warnings.push('The online tiles could not be read: the style draws the archive at every zoom');
 	}
 
-	const {
-		style,
-		unmergedLayers,
-		roles,
-		warnings: styleWarnings,
-	} = buildStylerVectorStyle({
+	const built = buildStylerVectorStyle({
 		styleKey: read.styleKey,
 		state,
 		assets,
@@ -220,16 +234,29 @@ export function buildBasemapStyleFrom(
 		settings: read.settings,
 	});
 	// The warnings read the layers before the merge, whose filters the merged layers lose.
-	warnings.push(...basemapWarnings(mapping, { ...style, layers: unmergedLayers }, vector));
-	warnings.push(...warningMessages([...(roles?.warnings ?? []), ...styleWarnings]));
+	warnings.push(
+		...basemapWarnings(mapping, { ...built.style, layers: built.unmergedLayers }, vector)
+	);
+	warnings.push(...warningMessages([...(built.roles?.warnings ?? []), ...built.warnings]));
+	return { schema, mapping, state, themeStyle, built, warnings: [...new Set(warnings)] };
+}
 
+/** A prepared style exported as its Export dialog does for the app, in the SeaVektra app's form. */
+export function exportBasemapStyle(
+	prepared: PreparedBasemapStyle,
+	read: BasemapSettings,
+	mappingValue: unknown,
+	sourceConfig: SourceConfig,
+	name: string
+): StyleSpecification {
+	const { schema, mapping, state, built } = prepared;
 	const parsed = parseLayerMapping(mappingValue).mapping;
 	const minimal = minimalConfig(
 		read.styleKey,
 		libraryConfigState(state, parsed, mapping.applied, vectorDefaults(read.styleKey)),
 		satelliteDefaults()
 	);
-	const exported = vectorExportStyle(style, {
+	const exported = vectorExportStyle(built.style, {
 		styleKey: read.styleKey,
 		minimal,
 		schema,
@@ -243,17 +270,38 @@ export function buildBasemapStyleFrom(
 			newGroups: newGroupValues(state, mapping.applied),
 		},
 	});
-	return { style: appStyle(exported), warnings: [...new Set(warnings)] };
+	return appStyle(exported);
 }
 
 /**
- * Builds a basemap's style for Publish, with no map and no page: loads the tiles' TileJSONs, builds
- * the style from the saved state and the mapping as the bound styler does, and gives it in the
- * SeaVektra app's form. Throws when the state is a satellite style or the tileset cannot be read.
+ * The app style of a basemap from loaded tiles: what the bound styler shows for the same state,
+ * built through the same pipeline, exported as its Export dialog does for the app.
  */
-export async function buildBasemapStyle(
-	options: BuildBasemapStyleOptions
-): Promise<BuiltBasemapStyle> {
+export function buildBasemapStyleFrom(
+	read: BasemapSettings,
+	mappingValue: unknown,
+	sourceConfig: SourceConfig,
+	tiles: BasemapTiles,
+	name: string
+): BuiltBasemapStyle {
+	const prepared = prepareBasemapStyle(read, mappingValue, sourceConfig, tiles);
+	const style = exportBasemapStyle(prepared, read, mappingValue, sourceConfig, name);
+	return { style, warnings: prepared.warnings };
+}
+
+/** A basemap's saved state read, its sources, and the TileJSONs of its tiles loaded. */
+export interface LoadedBasemap {
+	read: BasemapSettings;
+	sourceConfig: SourceConfig;
+	tiles: BasemapTiles;
+}
+
+/**
+ * Reads a basemap's saved state and loads the TileJSONs of its tiles, with no map and no page. Throws
+ * when the state is a satellite style or the tileset cannot be read; an elevation or online tileset
+ * that cannot be read is left out, which the build warns of.
+ */
+export async function loadBasemap(options: BuildBasemapStyleOptions): Promise<LoadedBasemap> {
 	if (options.addProtocol) registerPMTiles(options.addProtocol);
 	const read = readBasemapState(options.state);
 	const sourceConfig = basemapSourceConfig(options, read);
@@ -287,13 +335,19 @@ export async function buildBasemapStyle(
 				)
 			: Promise.resolve(null),
 	]);
-	return buildBasemapStyleFrom(
-		read,
-		options.mapping,
-		sourceConfig,
-		{ vector, elevation, online },
-		options.name
-	);
+	return { read, sourceConfig, tiles: { vector, elevation, online } };
+}
+
+/**
+ * Builds a basemap's style for Publish, with no map and no page: loads the tiles' TileJSONs, builds
+ * the style from the saved state and the mapping as the bound styler does, and gives it in the
+ * SeaVektra app's form. Throws when the state is a satellite style or the tileset cannot be read.
+ */
+export async function buildBasemapStyle(
+	options: BuildBasemapStyleOptions
+): Promise<BuiltBasemapStyle> {
+	const { read, sourceConfig, tiles } = await loadBasemap(options);
+	return buildBasemapStyleFrom(read, options.mapping, sourceConfig, tiles, options.name);
 }
 
 /** The TileJSON of an archive, read through a PMTiles instance of its own. */
