@@ -683,6 +683,11 @@ function isHidden(value: GroupValue): boolean {
 	return opacityOf(value) === 0;
 }
 
+/** Whether the group at `path` is switched off in `layers`, the tree the Layers panel edits. */
+export function isGroupHidden(layers: unknown, path: string): boolean {
+	return isHidden(groupValue(layers, path));
+}
+
 /** Sets every leaf under `path` to `value`, a line keeping its dash and width. */
 function setGroupValue(layers: Tree, path: string, value: GroupValue): void {
 	const node = nodeAt(layers, path);

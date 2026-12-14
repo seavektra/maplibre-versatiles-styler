@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { byteLength, copyText, downloadStyle, downloadText, formatSize, styleFileName, styleJson } from './export';
+import {
+	byteLength,
+	copyText,
+	downloadStyle,
+	downloadText,
+	formatSize,
+	styleFileName,
+	styleJson,
+} from './export';
 import type { StyleSpecification } from 'maplibre-gl';
 import { vectorExportStyle, type StylerSettings } from '../style/pipeline';
 import { emptyLayerStyles, type LayerStyles } from '../style/layer_styles';

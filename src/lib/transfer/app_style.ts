@@ -70,6 +70,9 @@ type Layer = StyleSpecification['layers'][number];
  *   and `-fallback` copies (their offline source keeps its id, so its url is the placeholder) are kept
  *   as they are, and so is the metadata the app may read (`seavektra:online`, `seavektra:chart`).
  *   The records kept only for Import ({@link IMPORT_RECORDS}) are left out.
+ * - Layers hidden in the Layers panel (`visibility: "none"`) are left out: the app never shows them,
+ *   and `versatiles reduce` keeps no tile data for them. The styler keeps them in its own style so
+ *   that the Layers panel still lists them.
  * - Label fonts become the app's Open Sans of the same weight or style.
  * - `glyphs` and `sprite` are left out: the app's own style provides both.
  */
@@ -103,6 +106,7 @@ export function appStyle(style: StyleSpecification): StyleSpecification {
 	}
 	const layers = style.layers
 		.filter((layer) => !('source' in layer) || layer.source in sources)
+		.filter((layer) => layer.layout?.visibility !== 'none')
 		.map(withAppFonts);
 	return {
 		...rest,
