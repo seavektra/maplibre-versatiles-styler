@@ -210,7 +210,7 @@ describe('the trace of a basemap style', () => {
 		const stream = styleLayer('water-stream');
 		expect(stream.hidden).toBe(true);
 		expect(stream.changes).toContainEqual({ kind: 'hidden' });
-		expect(mapLayer('water-stream').hidden).toBe(true);
+		expect(result.mapLayers.some((layer) => layer.id === 'water-stream')).toBe(false);
 		expect(result.leftOut).toEqual([
 			{ id: 'water-stream', group: 'water.rivers', reason: 'hidden' },
 		]);

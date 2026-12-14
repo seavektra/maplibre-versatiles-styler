@@ -76,6 +76,15 @@ describe('appStyle', () => {
 		expect(ids).toEqual(['background', 'water-area', 'street', 'label-place-city']);
 	});
 
+	it('leaves out layers hidden in the Layers panel, as the app never shows them', () => {
+		const style = exported();
+		style.layers = style.layers.map((layer) =>
+			layer.id === 'street' ? ({ ...layer, layout: { visibility: 'none' } } as typeof layer) : layer
+		);
+		const ids = appStyle(style).layers.map((layer) => layer.id);
+		expect(ids).toEqual(['background', 'water-area', 'label-place-city']);
+	});
+
 	it('keeps the elevation behind its placeholder, with hillshade, colour by height and terrain', () => {
 		const style = exported();
 		style.sources.elevation = {

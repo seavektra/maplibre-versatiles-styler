@@ -118,7 +118,10 @@ export interface TraceMapLayer {
 	source: TraceMapLayerSource;
 	minzoom: number;
 	maxzoom: number;
-	/** In the style with `visibility: "none"`: not drawn. */
+	/**
+	 * In the style with `visibility: "none"`: not drawn. The app style leaves hidden layers out, so a
+	 * published style has none; kept for a style built otherwise.
+	 */
 	hidden: boolean;
 	/** The paint and layout keys whose values differ between the members of a merged run. */
 	variesPerFeature: string[];
@@ -134,8 +137,8 @@ export interface TraceKeptApart {
 }
 
 /**
- * Why a style layer is not drawn by the published style: hidden in the Layers panel (`hidden`, in
- * the style but not drawn), its group or a group above it switched off there (`group-hidden`, not
+ * Why a style layer is not drawn by the published style: hidden in the Layers panel (`hidden`, left
+ * out of the app style, so reduce keeps no data for it either), its group or a group above it switched off there (`group-hidden`, not
  * built at all), drawn from online tiles only and ending at or below the switch zoom
  * (`ends-below-online`), read from a source the app style leaves out (`source-left-out`), or not
  * built for another reason (`not-built`: a land cover layer with the land cover switched off, a layer
