@@ -1030,6 +1030,42 @@ $chevron-down: "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E
 				}
 			}
 
+			// The icon a layer draws, which opens the picker.
+			button.icon-value {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				flex: 0 1 auto;
+				min-width: 0;
+				max-width: 100%;
+				overflow: hidden;
+				color: var(--ink);
+				height: 28px;
+				padding: 0 8px;
+				border: 1px solid var(--line);
+				border-radius: 6px;
+				background-color: var(--bg);
+				cursor: pointer;
+
+				.icon-name {
+					min-width: 0;
+					overflow: hidden;
+					text-overflow: ellipsis;
+					white-space: nowrap;
+				}
+
+				&:focus-visible {
+					outline: 2px solid var(--accent);
+					outline-offset: 1px;
+				}
+
+				&:disabled {
+					visibility: visible;
+					opacity: 0.45;
+					cursor: default;
+				}
+			}
+
 			// Boxed fields: text, colors, selects and the font button share one shape.
 			input[type='text'],
 			select,
@@ -1555,8 +1591,98 @@ $chevron-down: "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E
 		}
 	}
 
+	// A thumbnail of an icon, its canvas at the size the map draws it at, shrunk if it is large.
+	.icon-thumbnail {
+		display: grid;
+		place-items: center;
+		flex: 0 0 auto;
+		width: 24px;
+		height: 24px;
+
+		canvas {
+			max-width: 100%;
+			max-height: 100%;
+			object-fit: contain;
+		}
+	}
+
+	.icon-picker {
+		width: 340px;
+		gap: 4px;
+		padding: 12px 0 0;
+
+		input.icon-search {
+			flex: 0 0 auto;
+			margin: 0 12px;
+			height: 30px;
+			padding: 0 8px;
+			border: 1px solid var(--line);
+			border-radius: 6px;
+			background: var(--bg);
+			color: inherit;
+			font: inherit;
+		}
+
+		.icon-sections {
+			overflow: auto;
+			overscroll-behavior: contain;
+			padding: 0 12px 12px;
+		}
+
+		h5 {
+			margin: 8px 0 4px;
+			font-size: 13px;
+		}
+
+		.icon-grid {
+			display: grid;
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+			gap: 4px;
+		}
+
+		button.icon-tile {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			gap: 4px;
+			min-width: 0;
+			padding: 8px 2px 6px;
+			border: 1px solid transparent;
+			border-radius: 8px;
+			background: transparent;
+
+			&:hover {
+				background: var(--sunken);
+			}
+
+			&[aria-pressed='true'] {
+				border-color: var(--accent);
+				background: var(--accent-soft);
+			}
+
+			&:focus-visible {
+				outline: 2px solid var(--accent);
+				outline-offset: 1px;
+			}
+
+			.icon-name {
+				max-width: 100%;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+				font-size: 12px;
+				color: var(--muted);
+			}
+		}
+
+		.icon-none {
+			color: var(--muted);
+		}
+	}
+
 	// What the popups share: surface, shape, header and close button.
 	.color-picker,
+	.icon-picker,
 	.font-picker,
 	.theme-picker,
 	.inspect-popup {

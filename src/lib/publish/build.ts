@@ -23,7 +23,9 @@ import {
 	type StyleSources,
 	type VectorState,
 } from '../style/config';
+import { layerIcons } from '../style/layer_icons';
 import { parseLayerMapping } from '../style/layer_mapping';
+import { offlineLayerId } from '../style/online';
 import { buildStylerVectorStyle, vectorExportStyle, type StylerSettings } from '../style/pipeline';
 import type { RoleWarning } from '../style/roles';
 import { PMTiles } from 'pmtiles';
@@ -64,6 +66,11 @@ export interface BuildBasemapStyleOptions {
 	name: string;
 	/** Tilesets the server has under other names, as the styler's `sources`: the online tiles are its `vector`. */
 	sources?: { vector?: string };
+	/**
+	 * The names of the images in the icon library. When given, each image a layer's `icon-image` names
+	 * that is not among them is warned of.
+	 */
+	icons?: string[];
 	/**
 	 * MapLibre's `addProtocol`, to register `pmtiles://` for maps on the same page. The build itself
 	 * needs none: it reads the archives' headers and metadata directly.
@@ -282,11 +289,30 @@ export function buildBasemapStyleFrom(
 	mappingValue: unknown,
 	sourceConfig: SourceConfig,
 	tiles: BasemapTiles,
-	name: string
+	name: string,
+	icons?: readonly string[]
 ): BuiltBasemapStyle {
 	const prepared = prepareBasemapStyle(read, mappingValue, sourceConfig, tiles);
 	const style = exportBasemapStyle(prepared, read, mappingValue, sourceConfig, name);
-	return { style, warnings: prepared.warnings };
+	const missing = icons ? iconWarnings(style, icons) : [];
+	return { style, warnings: [...prepared.warnings, ...missing] };
+}
+
+/** A warning for each layer and image its `icon-image` names that the library does not have. */
+function iconWarnings(style: StyleSpecification, icons: readonly string[]): string[] {
+	const known = new Set(icons);
+	const messages = new Set<string>();
+	for (const layer of style.layers) {
+		if (layer.type !== 'symbol') continue;
+		for (const { name } of layerIcons(layer.layout?.['icon-image'])) {
+			if (known.has(name)) continue;
+			// The online and fallback copies of a layer are warned of as the layer.
+			messages.add(
+				`Layer ${offlineLayerId(layer.id)} uses icon ${name}, which is not in the icon library.`
+			);
+		}
+	}
+	return [...messages];
 }
 
 /** A basemap's saved state read, its sources, and the TileJSONs of its tiles loaded. */
@@ -347,7 +373,14 @@ export async function buildBasemapStyle(
 	options: BuildBasemapStyleOptions
 ): Promise<BuiltBasemapStyle> {
 	const { read, sourceConfig, tiles } = await loadBasemap(options);
-	return buildBasemapStyleFrom(read, options.mapping, sourceConfig, tiles, options.name);
+	return buildBasemapStyleFrom(
+		read,
+		options.mapping,
+		sourceConfig,
+		tiles,
+		options.name,
+		options.icons
+	);
 }
 
 /** The TileJSON of an archive, read through a PMTiles instance of its own. */

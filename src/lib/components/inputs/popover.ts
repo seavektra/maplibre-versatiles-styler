@@ -27,7 +27,7 @@ export function portalTo(target: Element) {
 }
 
 /** Popover layers of their own, which a click in must not count as a click outside. */
-const NESTED_LAYERS = '.color-picker-layer, .font-picker-layer';
+const NESTED_LAYERS = '.color-picker-layer, .font-picker-layer, .icon-picker-layer';
 
 /**
  * Places a popover before it is shown, and shows it once the placement holds.

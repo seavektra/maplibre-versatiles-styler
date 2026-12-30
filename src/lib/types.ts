@@ -31,6 +31,25 @@ export interface BasemapConfig {
 	view?: { center: [number, number]; zoom: number };
 }
 
+/** An image of the page's icon library, as the icon picker lists it. */
+export interface IconItem {
+	/** The name styles use, e.g. `ferry-stop` or `base:icon-bus`. */
+	name: string;
+	/** A one-colour icon, stored in the sheet as a shape (SDF): a style can set its colour and halo. */
+	recolorable: boolean;
+	source: 'library' | 'builtIn' | 'versatiles';
+}
+
+/** The icons a page offers for layers that draw icons. */
+export interface IconsConfig {
+	/**
+	 * The sprite sheet that holds them all, as MapLibre's `sprite`: its address without `.json`, `.png`
+	 * or `@2x`.
+	 */
+	sprite: string;
+	list: IconItem[];
+}
+
 export interface VersaTilesStylerConfig {
 	/** Base URL of the VersaTiles server. Default: the page's origin. */
 	origin?: string;
@@ -67,6 +86,11 @@ export interface VersaTilesStylerConfig {
 	addProtocol?: typeof addProtocol;
 	/** Whether the sidebar is open initially. Default: `false`. */
 	open?: boolean;
+	/**
+	 * Offer an icon picker on the layers that draw icons. The previewed style then takes its images
+	 * from this one sprite sheet, so it must hold the theme's own icons too, by their whole names.
+	 */
+	icons?: IconsConfig;
 	/** Keep the map view, the style and its options in the URL hash. Default: `true`. */
 	hash?: boolean;
 	/**

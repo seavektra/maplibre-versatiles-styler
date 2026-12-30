@@ -8,13 +8,14 @@ import {
 	type LayerStyle,
 	type LayerStyles,
 } from './layer_styles';
+import { replaceIcons } from './layer_icons';
 import { propertySpec, scaleZoomCurve, shiftZoomCurve } from './zoom_curves';
 
 /**
  * The style with the Layers panel's styles applied to its layers: each layer's zoom range, its zoom
  * curves moved with its min zoom, and its fade-in and fade-out. It runs before `splitByZoom`, so that
  * the online, fallback and overlap copies of a layer inherit the result, and a layer fades in only
- * where it first appears. A layer's own colour, opacity, line width, dash pattern and hiding come last,
+ * where it first appears. A layer's own colour, opacity, line width, dash pattern, icons and hiding come last,
  * after the fades. A hidden layer stays in the style with `visibility: "none"`, which every copy
  * `splitByZoom` makes keeps, so that the Layers panel still lists it. `unfaded` lists the layers with
  * a fade set that could not be faded, as their opacity depends on feature data; they are left as
@@ -62,7 +63,7 @@ function applyToLayer(
 	const faded = applyFades(result, style.fadeIn, style.fadeOut);
 	// Paint is the layer's own: a group has none, so only an entry for the layer itself counts.
 	const own = styles.layers[layer.id];
-	return own ? { ...faded, layer: applyPaint(faded.layer, own) } : faded;
+	return own ? { ...faded, layer: applyIcons(applyPaint(faded.layer, own), own) } : faded;
 }
 
 /** The paint property that sets the colour of each layer type that has one. */
@@ -73,6 +74,33 @@ export const COLOR_PROPERTY: Record<string, string> = {
 	'fill-extrusion': 'fill-extrusion-color',
 	symbol: 'text-color',
 };
+
+/**
+ * A symbol layer with its own icon replacements, icon colour and icon halo applied; any other layer,
+ * or one without an `icon-image`, as it is.
+ */
+function applyIcons(layer: LayerSpecification, own: LayerStyle): LayerSpecification {
+	if (layer.type !== 'symbol' || layer.layout?.['icon-image'] === undefined) return layer;
+	const paint = {
+		...(own.iconColor !== undefined ? { 'icon-color': own.iconColor } : {}),
+		...(own.iconHaloColor !== undefined ? { 'icon-halo-color': own.iconHaloColor } : {}),
+		...(own.iconHaloWidth !== undefined ? { 'icon-halo-width': own.iconHaloWidth } : {}),
+	};
+	const painted = Object.keys(paint).length > 0;
+	if (!painted && own.icons === undefined) return layer;
+	return {
+		...layer,
+		...(own.icons !== undefined
+			? {
+					layout: {
+						...layer.layout,
+						'icon-image': replaceIcons(layer.layout['icon-image'], own.icons),
+					},
+				}
+			: {}),
+		...(painted ? { paint: { ...layer.paint, ...paint } } : {}),
+	} as LayerSpecification;
+}
 
 /**
  * The layer with its own colour, opacity factor, line width scale and dash pattern applied: the colour
