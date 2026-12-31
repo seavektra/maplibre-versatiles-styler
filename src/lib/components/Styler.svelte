@@ -24,6 +24,7 @@
 		probeSatelliteState,
 		styleCode,
 		styleForExport,
+		withSprite,
 		type StyleKey,
 		type StyleSources,
 		type VectorState,
@@ -84,6 +85,7 @@
 	import { groupZoomDefaults, tileLayerZooms } from '../style/zooms';
 	import { provideFontPickerState } from './state/font_picker.svelte';
 	import { provideColorPickerState } from './state/color_picker.svelte';
+	import { provideIconPickerState } from './state/icon_picker.svelte';
 	import { labelTexts } from '../browser/map_labels';
 	import { setStyleOptions, styleForEditing, type RenderedStyle } from '../style/update';
 	import SidebarSection from './SidebarSection.svelte';
@@ -124,6 +126,10 @@
 	fontPicker.labelTexts = (layerIds) => labelTexts(map, layerIds);
 	// The color pickers share their channel tab.
 	provideColorPickerState();
+	/** The page's icon library: its sheet is the previewed style's sprite, and layers offer its icons. */
+	const icons = untrack(() => config.icons);
+	// The icon pickers share the sheet they draw their thumbnails from.
+	provideIconPickerState(icons);
 	/** The tilesets each VersaTiles server lists, by origin, once its list is in. */
 	const listed: Record<string, SourceUrls> = {};
 	/** The lists of tilesets asked for, by origin: each server is asked once. */
@@ -497,13 +503,16 @@
 			const stateSources = styleSources(state.osmOverlay !== false, state.features);
 			if (!stateSources) return undefined;
 			return {
-				style: buildSatelliteStyle(
-					probeColors ? probeSatelliteState(state, probeColors) : state,
-					sourceConfig.assets,
-					{
-						...stateSources,
-						satellite,
-					}
+				style: withSprite(
+					buildSatelliteStyle(
+						probeColors ? probeSatelliteState(state, probeColors) : state,
+						sourceConfig.assets,
+						{
+							...stateSources,
+							satellite,
+						}
+					),
+					icons?.sprite
 				),
 				rendered: { styleKey, sources: sourceConfig, options: state },
 			};
@@ -534,6 +543,7 @@
 				? { online: { tileJSON: onlineTileJSON, from: online.from } }
 				: {}),
 			settings: stylerSettings(),
+			...(icons ? { sprite: icons.sprite } : {}),
 			...(probeColors ? { probeColors } : {}),
 		});
 		return {

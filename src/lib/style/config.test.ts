@@ -15,6 +15,7 @@ import {
 	migrateConfig,
 	satelliteStateFromConfig,
 	buildVectorStyle,
+	withSprite,
 	buildSatelliteStyle,
 	codeTargets,
 	containerBackground,
@@ -742,5 +743,17 @@ describe('configChanges', () => {
 		state.recolor.tint = { color: '#00ff00', amount: 0 };
 		const config = minimalConfig('colorful', state, satelliteDefaults());
 		expect(configChanges(config, ['colors', 'recolor'])).toBe(false);
+	});
+});
+
+describe('withSprite', () => {
+	const style = { version: 8 as const, sources: {}, layers: [], sprite: 'https://a.test/x' };
+
+	it('replaces the sprite with one address, resolved against the page', () => {
+		expect(withSprite(style, 'https://b.test/icons/sprite').sprite).toBe(
+			'https://b.test/icons/sprite'
+		);
+		expect(withSprite(style, '/icons/sprite').sprite).toBe(`${location.origin}/icons/sprite`);
+		expect(withSprite(style)).toBe(style);
 	});
 });

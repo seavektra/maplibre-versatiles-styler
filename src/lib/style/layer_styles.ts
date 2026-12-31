@@ -45,6 +45,13 @@ export interface LayerStyle extends GroupStyle {
 	widthScale?: number;
 	/** The dash pattern of a line; `false` is a solid line. */
 	dash?: number[] | false;
+	/** Replacements for the images the layer's `icon-image` names, by the theme's image name. */
+	icons?: Record<string, string>;
+	/** The colour of the layer's one-colour (SDF) icons. */
+	iconColor?: string;
+	iconHaloColor?: string;
+	/** The icon halo's width in px, 0 to 4. */
+	iconHaloWidth?: number;
 }
 
 /**
@@ -70,6 +77,7 @@ const MIN_WIDTH_SCALE = 0.25;
 const MAX_WIDTH_SCALE = 4;
 const MIN_CURVE = 0.5;
 const MAX_CURVE = 4;
+export const MAX_ICON_HALO_WIDTH = 4;
 
 export function emptyLayerStyles(): LayerStyles {
 	return { groups: {}, layers: {} };
@@ -131,6 +139,23 @@ function parseLayerStyle(value: unknown): LayerStyle | undefined {
 	} else if (Array.isArray(value.dash)) {
 		const dash = parseDashPattern(value.dash.join(' '));
 		if (dash && value.dash.every(isNumber)) style.dash = dash;
+	}
+	const icons = safeEntries(value.icons).filter(
+		(entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''
+	);
+	if (icons.length > 0) style.icons = Object.fromEntries(icons);
+	if (typeof value.iconColor === 'string' && Color.parse(value.iconColor)) {
+		style.iconColor = value.iconColor;
+	}
+	if (typeof value.iconHaloColor === 'string' && Color.parse(value.iconHaloColor)) {
+		style.iconHaloColor = value.iconHaloColor;
+	}
+	if (
+		isNumber(value.iconHaloWidth) &&
+		value.iconHaloWidth >= 0 &&
+		value.iconHaloWidth <= MAX_ICON_HALO_WIDTH
+	) {
+		style.iconHaloWidth = value.iconHaloWidth;
 	}
 	return Object.keys(style).length > 0 ? style : undefined;
 }

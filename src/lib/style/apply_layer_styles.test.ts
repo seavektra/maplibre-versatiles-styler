@@ -567,3 +567,67 @@ describe('applyLayerStyles paint', () => {
 		for (const copy of copies) expect(copy.layout?.visibility).toBe('none');
 	});
 });
+
+describe('applyLayerStyles icons', () => {
+	const symbols: StyleSpecification = {
+		version: 8,
+		sources: { s: { type: 'vector', tiles: ['https://a/{z}/{x}/{y}'] } },
+		layers: [
+			{
+				id: 'poi',
+				type: 'symbol',
+				source: 's',
+				layout: { 'icon-image': ['match', ['get', 'k'], 'a', 'base:icon-a', ''] },
+				paint: { 'icon-color': '#666666' },
+			},
+		],
+	};
+	const poiGroups = { pois: ['poi'] } as unknown as LayerGroupMap;
+	const apply = (layer: LayerStyles['layers'][string], base = symbols) =>
+		applyLayerStyles(base, { groups: {}, layers: { poi: layer } }, poiGroups).style;
+
+	it('replaces images and sets the icon paint of a layer', () => {
+		const result = apply({
+			icons: { 'base:icon-a': 'ferry-stop' },
+			iconColor: '#1d4e89',
+			iconHaloColor: '#ffffff',
+			iconHaloWidth: 2,
+		}).layers[0] as Extract<LayerSpecification, { type: 'symbol' }>;
+		expect(result.layout!['icon-image']).toEqual(['match', ['get', 'k'], 'a', 'ferry-stop', '']);
+		expect(result.paint).toEqual({
+			'icon-color': '#1d4e89',
+			'icon-halo-color': '#ffffff',
+			'icon-halo-width': 2,
+		});
+	});
+
+	it('gives the online and fallback copies the same icons', () => {
+		const styled = apply({ icons: { 'base:icon-a': 'x' }, role: 'switch' });
+		const split = splitByZoom(
+			styled,
+			{ tilejson: '3.0.0', tiles: ['https://t/{z}/{x}/{y}'] } as TileJSONSpecification,
+			10,
+			new Map([['poi', 'switch' as const]])
+		);
+		const images = split.layers
+			.filter((layer) => layer.id.startsWith('poi'))
+			.map((layer) => (layer as { layout: Record<string, unknown> }).layout['icon-image']);
+		expect(images.length).toBeGreaterThan(1);
+		for (const image of images) expect(image).toEqual(['match', ['get', 'k'], 'a', 'x', '']);
+	});
+
+	it('builds the same style from a state without icon fields, and leaves other layers alone', () => {
+		const layer = symbols.layers[0] as Extract<LayerSpecification, { type: 'symbol' }>;
+		const unpainted = { ...symbols, layers: [{ ...layer, paint: {} }] };
+		const [result] = apply({ color: '#000000' }, unpainted).layers as (typeof layer)[];
+		expect(result.layout).toBe(layer.layout);
+		expect(Object.keys(result.paint!).filter((key) => key.startsWith('icon-'))).toEqual([]);
+		expect(applyLayerStyles(symbols, emptyLayerStyles(), poiGroups).style).toBe(symbols);
+		const trunkStyled = applyLayerStyles(
+			trunk,
+			{ groups: {}, layers: { [trunk.layers[0].id]: { iconColor: '#000000' } } },
+			groups as unknown as LayerGroupMap
+		).style;
+		expect(trunkStyled.layers[0]).toEqual(trunk.layers[0]);
+	});
+});

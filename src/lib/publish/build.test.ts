@@ -426,6 +426,48 @@ describe('the published style', () => {
 
 // ── The whole build, reading a PMTiles archive over fetch ─────────────────────
 
+describe('the icons of a published style', () => {
+	const sourceConfig = () =>
+		basemapSourceConfig(
+			{ tileset: { url: 'https://tiles.test/basemap.pmtiles' }, origin: ORIGIN },
+			{}
+		);
+	const tiles: BasemapTiles = { vector: VECTOR, elevation: null, online: null };
+	const build = (state: unknown, icons?: string[]) =>
+		buildBasemapStyleFrom(readBasemapState(state), MAPPING, sourceConfig(), tiles, 'x', icons);
+	const picked = savedState({
+		styles: { layers: { 'symbol-transit-bus': { icons: { 'base:icon-bus': 'ferry-stop' } } } },
+	});
+	const imageOf = (style: StyleSpecification) =>
+		(
+			style.layers.find((layer) => layer.id === 'symbol-transit-bus') as {
+				layout: Record<string, unknown>;
+			}
+		).layout['icon-image'];
+
+	it('keeps the picked names, has no sprite, and warns of nothing without a list', () => {
+		const { style, warnings } = build(picked);
+		expect(imageOf(style)).toBe('ferry-stop');
+		expect(style).not.toHaveProperty('sprite');
+		expect(warnings.filter((warning) => warning.includes('icon'))).toEqual([]);
+	});
+
+	it('warns of each image a layer names that the library does not have', () => {
+		const all = build(picked, []).warnings.filter((warning) => warning.includes('icon library'));
+		const names = all.map((warning) => / uses icon (\S+),/.exec(warning)![1]);
+		expect(all).toContain(
+			'Layer symbol-transit-bus uses icon ferry-stop, which is not in the icon library.'
+		);
+		const without = build(
+			picked,
+			names.filter((name) => name !== 'ferry-stop')
+		).warnings.filter((warning) => warning.includes('icon library'));
+		expect(without).toEqual([
+			'Layer symbol-transit-bus uses icon ferry-stop, which is not in the icon library.',
+		]);
+	});
+});
+
 describe('buildBasemapStyle', () => {
 	afterEach(() => vi.unstubAllGlobals());
 

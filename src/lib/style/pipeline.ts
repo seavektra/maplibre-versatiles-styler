@@ -14,6 +14,7 @@ import {
 	styleForExport,
 	type StyleSources,
 	type VectorState,
+	withSprite,
 } from './config';
 import type { NewGroupValue } from './basemap';
 import { splitByZoom } from './online';
@@ -64,6 +65,8 @@ export interface VectorStyleInputs {
 	/** Vector tiles of the same schema drawn from zoom `from` on. */
 	online?: { tileJSON: TileJSONSpecification; from: number };
 	settings: StylerSettings;
+	/** A sprite sheet of its own, in place of the theme's: the preview with an icon library. */
+	sprite?: string;
 	/** The colours of the inspector's probes, which ask for no source roles. */
 	probeColors?: Record<string, string>;
 }
@@ -163,6 +166,7 @@ export function buildStylerVectorStyle(inputs: VectorStyleInputs): {
 	style = withChartAnchor(style, settings.overChart, groups);
 	style = withColorRelief(style, settings.colorRelief, sources.elevation);
 	style = withHillshadeRamp(style, settings.hillshadeZooms);
+	style = withSprite(style, inputs.sprite);
 	const warnings = probeColors ? [] : fadeWarnings(unfaded, settings.layerStyles, groups);
 	return {
 		style,

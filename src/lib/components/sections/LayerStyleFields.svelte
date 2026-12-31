@@ -13,6 +13,7 @@
 	import type { StyleSpecification } from 'maplibre-gl';
 	import InputCheckbox from '../inputs/InputCheckbox.svelte';
 	import InputColor from '../inputs/InputColor.svelte';
+	import InputIcon from '../inputs/InputIcon.svelte';
 	import InputNumber from '../inputs/InputNumber.svelte';
 	import InputSegmented from '../inputs/InputSegmented.svelte';
 	import InputSelect from '../inputs/InputSelect.svelte';
@@ -20,7 +21,13 @@
 	import FadeFields from './FadeFields.svelte';
 	import { normalizeColor } from '../inputs/color_model';
 	import { formatDashPattern, parseDashPattern, sameDash } from '../../options/layers';
-	import type { LayerStyle, ResolvedStyle } from '../../style/layer_styles';
+	import {
+		MAX_ICON_HALO_WIDTH,
+		type LayerStyle,
+		type ResolvedStyle,
+	} from '../../style/layer_styles';
+	import { layerIcons, type LayerIcon } from '../../style/layer_icons';
+	import { iconLabel, useIconPickerState } from '../state/icon_picker.svelte';
 	import type { SourceRole } from '../../style/roles';
 	import { MAX_ZOOM, MIN_ZOOM, summarizeLayer, type ZoomRange } from '../../style/zooms';
 	import { COLOR_PROPERTY } from '../../style/apply_layer_styles';
@@ -126,19 +133,61 @@
 
 	let colorProperty = $derived(themeLayer ? COLOR_PROPERTY[themeLayer.type] : undefined);
 
-	/** A colour the layer is drawn with: its colour, or else the first colour of its expression. */
-	let themeColor = $derived.by(() => {
-		const find = (value: unknown): string | undefined => {
-			if (typeof value === 'string') return normalizeColor(value) ? value : undefined;
-			if (!Array.isArray(value)) return undefined;
-			for (const item of value.slice(1)) {
-				const color = find(item);
-				if (color) return color;
-			}
-			return undefined;
-		};
-		return (colorProperty && find(themePaint?.[colorProperty])) ?? '#000000';
-	});
+	/** A colour a paint value draws with: itself, or else the first colour of its expression. */
+	function findColor(value: unknown): string | undefined {
+		if (typeof value === 'string') return normalizeColor(value) ? value : undefined;
+		if (!Array.isArray(value)) return undefined;
+		for (const item of value.slice(1)) {
+			const color = findColor(item);
+			if (color) return color;
+		}
+		return undefined;
+	}
+
+	let themeColor = $derived((colorProperty && findColor(themePaint?.[colorProperty])) ?? '#000000');
+
+	/** The page's icon library; without one the layers have no icon fields. */
+	const iconLibrary = useIconPickerState();
+
+	/** The images the theme's layer draws, which the icon rows replace. */
+	let themeIcons = $derived(
+		iconLibrary && themeLayer?.type === 'symbol'
+			? layerIcons(themeLayer.layout?.['icon-image'])
+			: []
+	);
+	/** Whether the theme's layer draws text too, whose colour the colour field then sets. */
+	let hasText = $derived(
+		themeLayer?.type === 'symbol' && themeLayer.layout?.['text-field'] !== undefined
+	);
+	/** Whether a style can colour none of the images the layer draws now. */
+	let fullColour = $derived(
+		themeIcons.length > 0 &&
+			themeIcons.every((icon) => !iconLibrary?.recolorable(style.icons?.[icon.name] ?? icon.name))
+	);
+	const FULL_COLOUR_HINT = 'These icons are full colour, which a style cannot recolour.';
+
+	let themeIconColor = $derived(findColor(themePaint?.['icon-color']) ?? '#000000');
+	/** A layer the theme gives no halo has a transparent one. */
+	let themeHaloColor = $derived(findColor(themePaint?.['icon-halo-color']) ?? '#00000000');
+	let themeHaloWidth = $derived(
+		typeof themePaint?.['icon-halo-width'] === 'number' ? themePaint['icon-halo-width'] : 0
+	);
+
+	/** A row's label: "Icon" for the only image, else its kinds, the first two in the theme's order. */
+	function iconRowLabel(icon: LayerIcon): string {
+		if (themeIcons.length === 1) return 'Icon';
+		if (icon.kinds.length === 0) return iconLabel(icon.name);
+		const more = icon.kinds.length - 2;
+		return icon.kinds.slice(0, 2).join(', ') + (more > 0 ? ` +${more}` : '');
+	}
+
+	/** Replaces one of the theme's images; `undefined` returns it to the theme's. */
+	function setIcon(name: string, replacement: string | undefined) {
+		const next = { ...style.icons };
+		if (replacement === undefined) delete next[name];
+		else next[name] = replacement;
+		set('icons', Object.keys(next).length > 0 ? next : undefined);
+	}
 
 	let hasOpacity = $derived(themeLayer ? opacityProperties(themeLayer.type).length > 0 : false);
 	let isLine = $derived(themeLayer?.type === 'line');
@@ -310,7 +359,7 @@
 {:else if kind === 'layer'}
 	{#if colorProperty}
 		<InputColor
-			label="Colour"
+			label={themeIcons.length > 0 && hasText ? 'Text colour' : 'Colour'}
 			note={style.color !== undefined ? 'set here' : 'theme'}
 			{disabled}
 			allowSame
@@ -334,6 +383,58 @@
 			scale={100}
 			unit="%"
 			stepFrom={1}
+		/>
+	{/if}
+	{#if themeIcons.length > 0}
+		{#each themeIcons as icon (icon.name)}
+			<InputIcon
+				label={iconRowLabel(icon)}
+				name={icon.kinds.length > 0 ? icon.kinds.join(', ') : icon.name}
+				note={style.icons?.[icon.name] !== undefined ? 'set here' : 'theme'}
+				{disabled}
+				value={style.icons?.[icon.name] ?? icon.name}
+				modified={style.icons?.[icon.name] !== undefined}
+				onpick={(picked) => setIcon(icon.name, picked)}
+				onReset={() => setIcon(icon.name, undefined)}
+			/>
+		{/each}
+		<InputColor
+			label="Icon colour"
+			hint={fullColour ? FULL_COLOUR_HINT : undefined}
+			note={style.iconColor !== undefined ? 'set here' : 'theme'}
+			disabled={disabled || fullColour}
+			allowSame
+			bind:value={() => style.iconColor ?? themeIconColor, (color) => set('iconColor', color)}
+			defaultValue={themeIconColor}
+			modified={style.iconColor !== undefined}
+			onReset={() => set('iconColor', undefined)}
+		/>
+		<InputColor
+			label="Halo colour"
+			hint={fullColour ? FULL_COLOUR_HINT : 'The colour of the halo around the icon.'}
+			note={style.iconHaloColor !== undefined ? 'set here' : 'theme'}
+			disabled={disabled || fullColour}
+			allowSame
+			bind:value={
+				() => style.iconHaloColor ?? themeHaloColor, (color) => set('iconHaloColor', color)
+			}
+			defaultValue={themeHaloColor}
+			modified={style.iconHaloColor !== undefined}
+			onReset={() => set('iconHaloColor', undefined)}
+		/>
+		<InputNumber
+			label="Halo width"
+			hint={fullColour ? FULL_COLOUR_HINT : 'The width of the halo around the icon.'}
+			note={style.iconHaloWidth !== undefined ? 'set here' : 'theme'}
+			disabled={disabled || fullColour}
+			placeholder="{themeHaloWidth} px"
+			bind:value={() => style.iconHaloWidth, (width) => set('iconHaloWidth', width)}
+			defaultValue={undefined}
+			min={0}
+			max={MAX_ICON_HALO_WIDTH}
+			step={0.5}
+			unit=" px"
+			stepFrom={themeHaloWidth}
 		/>
 	{/if}
 	{#if isLine}

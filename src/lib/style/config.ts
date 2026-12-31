@@ -404,6 +404,19 @@ export function buildVectorStyle(
 	) as StyleSpecification;
 }
 
+/**
+ * The style with `sprite` as its one sprite sheet, so that image names are looked up whole
+ * (`base:icon-bus` is not split into a sheet and an image). A relative address is resolved against the
+ * page's, as MapLibre needs an absolute one. Without a `sprite`, the style comes back as it is.
+ */
+export function withSprite(style: StyleSpecification, sprite?: string): StyleSpecification {
+	if (sprite === undefined) return style;
+	const absolute = /^[a-z][a-z0-9+.-]*:/i.test(sprite)
+		? sprite
+		: new URL(sprite, globalThis.location?.href).href;
+	return { ...style, sprite: absolute };
+}
+
 export function buildSatelliteStyle(
 	state: SatelliteState,
 	assetsBase: string,

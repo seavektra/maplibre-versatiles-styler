@@ -198,3 +198,29 @@ describe('merge', () => {
 		expect(resolveLayerStyle(styles, groups, 'water-ocean').style.merge).toBeUndefined();
 	});
 });
+
+describe('parseLayerStyles icons', () => {
+	const layers = (value: object) => parseLayerStyles({ groups: {}, layers: { a: value } }).layers;
+
+	it('keeps the icon fields of a layer', () => {
+		const icons = {
+			icons: { 'base:icon-bus': 'ferry-stop' },
+			iconColor: '#1d4e89',
+			iconHaloColor: 'rgb(1,2,3)',
+			iconHaloWidth: 0,
+		};
+		expect(layers(icons).a).toEqual(icons);
+	});
+
+	it('drops what is not sound, and icon fields of a group', () => {
+		expect(
+			layers({
+				icons: { x: 1, y: '' },
+				iconColor: 'no colour',
+				iconHaloColor: 3,
+				iconHaloWidth: 4.5,
+			})
+		).toEqual({});
+		expect(parseLayerStyles({ groups: { g: { iconColor: '#000' } } }).groups).toEqual({});
+	});
+});
